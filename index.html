@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SEHAT ERP — Integrated Government Hospital Management System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- Chart.js for clean analytics -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Optional EmailJS SDK for real OTP email delivery on Vercel -->
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+</head>
+<body>
+
+  <!-- ================= AUTH & EMAIL VERIFICATION SCREEN ================= -->
+  <div id="auth-screen" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-logo-icon" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <path d="M14 25C14 25 4 18.2 4 10.5C4 7.2 6.6 4.5 9.8 4.5C11.7 4.5 13.4 5.4 14 6.8C14.6 5.4 16.3 4.5 18.2 4.5C21.4 4.5 24 7.2 24 10.5C24 18.2 14 25 14 25Z" stroke="#0044CC" stroke-width="2.2" fill="#EBF2FF"/>
+            <path d="M14 9.5V16.5M10.5 13H17.5" stroke="#00A878" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-title">SEHAT <span class="brand-accent">ERP</span></span>
+          <span class="brand-sub">Government Hospital Management System</span>
+        </div>
+      </div>
+
+      <!-- Auth Tabs -->
+      <div class="auth-tabs" role="tablist">
+        <button id="tab-login" class="auth-tab active" role="tab" aria-selected="true" onclick="switchAuthTab('login')">Sign In</button>
+        <button id="tab-register" class="auth-tab" role="tab" aria-selected="false" onclick="switchAuthTab('register')">Create Account</button>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="auth-form" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label for="login-email">Official Email Address</label>
+          <input type="email" id="login-email" placeholder="e.g. dr.ahmed@sehat.gov.pk" required autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" placeholder="Enter your password" required autocomplete="current-password" />
+        </div>
+        <div id="login-error" class="form-feedback error hidden" role="alert"></div>
+        <button type="submit" class="btn btn-primary btn-full">Sign In to Dashboard</button>
+        <p class="auth-helper-text">First time here? Switch to <strong>Create Account</strong> to register your hospital staff role and verify your account.</p>
+      </form>
+
+      <!-- Registration Form -->
+      <form id="register-form" class="auth-form hidden" onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label for="reg-name">Full Name</label>
+          <input type="text" id="reg-name" placeholder="e.g. Dr. Sanaullah Khan" required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="reg-role">Hospital Role (RBAC)</label>
+            <select id="reg-role" required>
+              <option value="Hospital Admin">Hospital Admin (Full Access)</option>
+              <option value="OPD Doctor">OPD Doctor (Clinical & EMR)</option>
+              <option value="Receptionist">Receptionist (Registration & Queue)</option>
+              <option value="Lab Technician">Lab Technician (Diagnostics)</option>
+              <option value="Pharmacist">Pharmacist (Dispensing & Stock)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="reg-hospital">Assigned Facility</label>
+            <input type="text" id="reg-hospital" placeholder="e.g. DHQ Hospital Haripur" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="reg-email">Email Address (for OTP Verification)</label>
+          <input type="email" id="reg-email" placeholder="name@hospital.gov.pk" required />
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Create Password (min. 6 characters)</label>
+          <input type="password" id="reg-password" minlength="6" placeholder="Create a secure password" required />
+        </div>
+        <div id="register-error" class="form-feedback error hidden" role="alert"></div>
+        <button type="submit" class="btn btn-primary btn-full">Send Verification Code</button>
+      </form>
+
+      <!-- OTP Account Verification Step -->
+      <form id="verify-form" class="auth-form hidden" onsubmit="handleVerifyOTP(event)">
+        <div class="verify-banner">
+          <strong>Account Verification Required</strong>
+          <p id="verify-instruction">Enter the 6-digit verification code sent to your email.</p>
+          <div id="demo-otp-box" class="demo-otp-badge"></div>
+        </div>
+        <div class="form-group">
+          <label for="otp-input">6-Digit Verification Code</label>
+          <input type="text" id="otp-input" maxlength="6" pattern="[0-9]{6}" placeholder="000000" class="otp-field" required />
+        </div>
+        <div id="verify-error" class="form-feedback error hidden" role="alert"></div>
+        <div class="form-actions-row">
+          <button type="button" class="btn btn-secondary" onclick="cancelVerification()">Back</button>
+          <button type="submit" class="btn btn-primary">Verify & Activate Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MAIN ERP APPLICATION SHELL ================= -->
+  <div id="app-shell" class="app-layout hidden">
+    
+    <!-- Left Navigation Sidebar (Matches Reference Pattern) -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-top">
+        <div class="brand-header">
+          <div class="brand-logo-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+              <path d="M14 25C14 25 4 18.2 4 10.5C4 7.2 6.6 4.5 9.8 4.5C11.7 4.5 13.4 5.4 14 6.8C14.6 5.4 16.3 4.5 18.2 4.5C21.4 4.5 24 7.2 24 10.5C24 18.2 14 25 14 25Z" stroke="#0044CC" stroke-width="2.2" fill="#EBF2FF"/>
+              <path d="M14 9.5V16.5M10.5 13H17.5" stroke="#00A878" stroke-width="2.4" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <span class="brand-title">SEHAT <span class="brand-accent">ERP</span></span>
+            <span class="brand-sub">Hospital Management System</span>
+          </div>
+        </div>
+
+        <nav class="nav-menu">
+          <button class="nav-item active" data-view="dashboard" onclick="navigateTo('dashboard')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Dashboard</span>
+          </button>
+
+          <button class="nav-item" data-view="patients" onclick="navigateTo('patients')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Patients &amp; OPD</span>
+          </button>
+
+          <button class="nav-item" data-view="staff" onclick="navigateTo('staff')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            <span>Staff Directory</span>
+          </button>
+
+          <button class="nav-item" data-view="clinical" onclick="navigateTo('clinical')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6v4l3 7v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5l3-7V3z"/><path d="M9 3h6"/></svg>
+            <span>Lab &amp; Pharmacy</span>
+          </button>
+
+          <button class="nav-item" data-view="inventory" onclick="navigateTo('inventory')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            <span>Inventory</span>
+          </button>
+
+          <button class="nav-item" data-view="announcements" onclick="navigateTo('announcements')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span>Announcements</span>
+          </button>
+
+          <button class="nav-item" data-view="reports" onclick="navigateTo('reports')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span>Reports &amp; Export</span>
+          </button>
+
+          <button class="nav-item" data-view="settings" onclick="navigateTo('settings')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Settings</span>
+          </button>
+
+          <button class="nav-item nav-logout" onclick="handleLogout()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>Log Out</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <p class="copyright">&copy; SEHAT ERP. 2026</p>
+        <p class="footer-desc">SEHAT Platform is an integrated solution for Government Hospital Management.</p>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-workspace">
+      
+      <!-- Top Header Bar (Matches Reference Pattern) -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Toggle Menu">&#9776;</button>
+          <h1 id="page-title" class="page-heading">Hospital Management Dashboard</h1>
+          <button class="info-tooltip-btn" onclick="openHCIModal()" title="View HCI Heuristics & Principles Implemented" aria-label="HCI Information">i</button>
+        </div>
+
+        <div class="topbar-right">
+          <div class="global-search">
+            <input type="search" id="global-search-input" placeholder="Quick search MR#, patient, staff..." oninput="handleGlobalSearch(this.value)" />
+          </div>
+
+          <button class="icon-btn" onclick="navigateTo('announcements')" title="Notifications & Announcements" aria-label="Notifications">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#0044CC"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0" fill="none" stroke="#0044CC" stroke-width="2"/></svg>
+            <span id="notif-badge" class="badge-dot hidden"></span>
+          </button>
+
+          <div class="user-profile-chip">
+            <div id="user-avatar" class="avatar-circle">U</div>
+            <div class="user-meta">
+              <span id="user-display-name" class="user-name">User Name</span>
+              <span id="user-display-role" class="user-role-tag">Role</span>
+            </div>
+          </div>
+
+          <!-- Theme Switch Pill (Matches Top-Right Switch in Reference) -->
+          <button id="theme-toggle" class="theme-switch" onclick="toggleDarkMode()" aria-label="Toggle High-Contrast Dark Mode" title="Toggle Light/Dark Theme">
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- ================= VIEW 1: DASHBOARD ================= -->
+      <section id="view-dashboard" class="view-section active">
+        <!-- 4-Column Filter Bar (Matches Reference Layout) -->
+        <div class="filter-bar">
+          <div class="filter-group">
+            <label for="filter-hospital">Hospitals</label>
+            <select id="filter-hospital" onchange="refreshDashboard()">
+              <option value="All">All Facilities</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-doctor">Doctors</label>
+            <select id="filter-doctor" onchange="refreshDashboard()">
+              <option value="All">All Doctors</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-spec">Specialization</label>
+            <select id="filter-spec" onchange="refreshDashboard()">
+              <option value="All">All Specializations</option>
+              <option value="General Medicine">General Medicine</option>
+              <option value="Cardiology">Cardiology</option>
+              <option value="Pediatrics">Pediatrics</option>
+              <option value="Orthopedics">Orthopedics</option>
+              <option value="Gynecology">Gynecology</option>
+              <option value="Emergency">Emergency</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-date">Date</label>
+            <input type="date" id="filter-date" onchange="refreshDashboard()" />
+          </div>
+        </div>
+
+        <!-- 4-Column KPI Stat Cards (Starts at 0 until user enters data) -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Doctors</span>
+            <div id="kpi-doctors" class="kpi-value">0</div>
+          </div>
+
+          <div class="kpi-card">
+            <span class="kpi-label">Patients</span>
+            <div class="kpi-split">
+              <div>
+                <span class="split-sub">F</span>
+                <strong id="kpi-patients-f">0</strong>
+              </div>
+              <div class="split-divider"></div>
+              <div>
+                <span class="split-sub">M</span>
+                <strong id="kpi-patients-m">0</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-card">
+            <span class="kpi-label">Avg. Length of Stay</span>
+            <div id="kpi-stay" class="kpi-value">0 days</div>
+          </div>
+
+          <div class="kpi-card">
+            <span class="kpi-label">Admitted Patients</span>
+            <div id="kpi-admitted" class="kpi-value">00</div>
+          </div>
+        </div>
+
+        <!-- Middle Charts Row (Donut + Smooth Line Chart matching Reference) -->
+        <div class="charts-row">
+          <div class="panel-card chart-card-sm">
+            <div class="panel-header">
+              <h2>Patients by Age Group</h2>
+            </div>
+            <div class="chart-container-donut">
+              <canvas id="ageDonutChart"></canvas>
+              <div id="donut-empty-msg" class="chart-empty-overlay">No patient records added yet</div>
+            </div>
+          </div>
+
+          <div class="panel-card chart-card-lg">
+            <div class="panel-header">
+              <h2>Patients Count by Visit Type</h2>
+              <span class="legend-inline">
+                <span class="dot-blue"></span> Inpatient &nbsp;&nbsp;
+                <span class="dot-purple"></span> Outpatient
+              </span>
+            </div>
+            <div class="chart-container-line">
+              <canvas id="visitLineChart"></canvas>
+              <div id="line-empty-msg" class="chart-empty-overlay">Add patients in Patients &amp; OPD to visualize trends</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Row: Upcoming Appointments & Patients by Specialization -->
+        <div class="bottom-row">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2>Upcoming OPD Appointments</h2>
+              <button class="btn btn-primary btn-sm" onclick="navigateTo('patients')">+ Register Patient</button>
+            </div>
+            <div id="dashboard-appointments-list" class="clean-list">
+              <div class="empty-state">
+                <p>No appointments scheduled yet.</p>
+                <span>Go to <strong>Patients &amp; OPD</strong> to register your first patient.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2>Patients Count by Specialization</h2>
+              <span class="legend-inline">
+                <span class="sq-blue"></span> Inpatient &nbsp;
+                <span class="sq-purple"></span> Outpatient
+              </span>
+            </div>
+            <div id="specialization-bars" class="spec-bars-container">
+              <div class="empty-state">
+                <p>No specialization data recorded.</p>
+                <span>Add doctors and patients to generate live department distribution.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 2: PATIENTS & OPD ================= -->
+      <section id="view-patients" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>Patient Registration &amp; OPD Queue</h2>
+            <p class="section-desc">Register incoming patients, assign departments, and manage outpatient/inpatient status.</p>
+          </div>
+          <button id="btn-open-patient-modal" class="btn btn-primary" onclick="openModal('patient-modal')">+ Register New Patient</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>MR Number</th>
+                  <th>Patient Name</th>
+                  <th>Age / Gender</th>
+                  <th>Visit Type</th>
+                  <th>Department</th>
+                  <th>Assigned Doctor</th>
+                  <th>Stay (Days)</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="patients-table-body">
+                <!-- Populated dynamically from user input -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 3: STAFF & DOCTORS DIRECTORY ================= -->
+      <section id="view-staff" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>Hospital Staff &amp; Doctors Directory</h2>
+            <p class="section-desc">Manage doctors, nurses, lab technicians, and administrative personnel.</p>
+          </div>
+          <button id="btn-open-staff-modal" class="btn btn-primary" onclick="openModal('staff-modal')">+ Add Staff Member</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Staff ID</th>
+                  <th>Full Name</th>
+                  <th>Role</th>
+                  <th>Specialization</th>
+                  <th>Hospital / Ward</th>
+                  <th>Contact</th>
+                  <th>Duty Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="staff-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 4: LABORATORY & PHARMACY ================= -->
+      <section id="view-clinical" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>Laboratory Diagnostics &amp; Pharmacy Dispensing</h2>
+            <p class="section-desc">Track diagnostic lab orders and dispense verified prescriptions.</p>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-open-lab-modal" class="btn btn-primary" onclick="openModal('lab-modal')">+ Order Lab Test</button>
+            <button id="btn-open-rx-modal" class="btn btn-secondary" onclick="openModal('rx-modal')">+ Issue Prescription</button>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2>Laboratory Test Queue</h2>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Test ID</th>
+                    <th>Patient (MR#)</th>
+                    <th>Test Name</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="lab-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2>Pharmacy Prescriptions</h2>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Rx ID</th>
+                    <th>Patient (MR#)</th>
+                    <th>Medicine &amp; Dosage</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="rx-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 5: INVENTORY ================= -->
+      <section id="view-inventory" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>Central Medical &amp; Pharmacy Inventory</h2>
+            <p class="section-desc">Monitor medicine stock levels, surgical supplies, and reorder alerts.</p>
+          </div>
+          <button id="btn-open-inv-modal" class="btn btn-primary" onclick="openModal('inv-modal')">+ Add Inventory Item</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Item Code</th>
+                  <th>Medicine / Supply Name</th>
+                  <th>Category</th>
+                  <th>Quantity in Stock</th>
+                  <th>Reorder Level</th>
+                  <th>Stock Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 6: ANNOUNCEMENTS ================= -->
+      <section id="view-announcements" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>Hospital Notice Board &amp; Circulars</h2>
+            <p class="section-desc">Broadcast shift updates, emergency alerts, and administrative circulars.</p>
+          </div>
+          <button class="btn btn-primary" onclick="openModal('announcement-modal')">+ Post Announcement</button>
+        </div>
+
+        <div id="announcements-list" class="announcements-grid"></div>
+      </section>
+
+      <!-- ================= VIEW 7: REPORTS & EXPORT ================= -->
+      <section id="view-reports" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>Hospital Reports &amp; Data Backup</h2>
+            <p class="section-desc">Export your entered records to CSV/JSON or import data across devices.</p>
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn btn-primary" onclick="exportAllJSON()">Export Full Backup (.JSON)</button>
+            <button class="btn btn-secondary" onclick="exportPatientsCSV()">Export Patients (.CSV)</button>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="panel-card">
+            <h2>Import Data Backup</h2>
+            <p class="section-desc">Restore previously exported SEHAT ERP JSON records.</p>
+            <div class="form-group" style="margin-top: 14px;">
+              <input type="file" id="import-json-file" accept=".json" onchange="importAllJSON(event)" />
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h2>System Summary</h2>
+            <ul class="summary-checklist">
+              <li>Registered Staff &amp; Doctors: <strong id="rep-staff-count">0</strong></li>
+              <li>Registered Patients: <strong id="rep-patient-count">0</strong></li>
+              <li>Laboratory Orders: <strong id="rep-lab-count">0</strong></li>
+              <li>Pharmacy Prescriptions: <strong id="rep-rx-count">0</strong></li>
+              <li>Inventory Line Items: <strong id="rep-inv-count">0</strong></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 8: SETTINGS ================= -->
+      <section id="view-settings" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>System &amp; Account Settings</h2>
+            <p class="section-desc">Configure EmailJS OTP verification keys, hospital profile, and accessibility options.</p>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="panel-card">
+            <h2>Verified Account Profile</h2>
+            <div class="profile-details-box">
+              <p><strong>Name:</strong> <span id="set-name">-</span></p>
+              <p><strong>Email:</strong> <span id="set-email">-</span></p>
+              <p><strong>Role:</strong> <span id="set-role">-</span></p>
+              <p><strong>Facility:</strong> <span id="set-hospital">-</span></p>
+              <p><strong>Verification Status:</strong> <span class="status-pill status-ok">Verified Active</span></p>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h2>Real Email OTP Configuration (Optional)</h2>
+            <p class="section-desc">Enter free EmailJS credentials to send real 6-digit OTP emails on Vercel. Leave blank to use built-in on-screen OTP verification.</p>
+            <form onsubmit="saveEmailConfig(event)" style="margin-top: 12px;">
+              <div class="form-group">
+                <label for="ejs-public-key">EmailJS Public Key</label>
+                <input type="text" id="ejs-public-key" placeholder="e.g. user_xxxxxxxxxxxx" />
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="ejs-service-id">Service ID</label>
+                  <input type="text" id="ejs-service-id" placeholder="e.g. service_xxxxxxx" />
+                </div>
+                <div class="form-group">
+                  <label for="ejs-template-id">Template ID</label>
+                  <input type="text" id="ejs-template-id" placeholder="e.g. template_xxxxxxx" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Save EmailJS Settings</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ================= BOTTOM STATUS BAR (Matches Reference Toast Bar) ================= -->
+  <div id="status-bar" class="status-banner hidden" role="status" aria-live="polite">
+    <span id="status-message">Ready</span>
+    <div class="status-actions">
+      <button id="undo-btn" class="undo-link hidden" onclick="undoLastAction()">Undo</button>
+      <span id="status-timestamp">Data refreshed just now</span>
+    </div>
+  </div>
+
+  <!-- ================= MODALS FOR DATA ENTRY ================= -->
+  <!-- 1. Patient Modal -->
+  <div id="patient-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Register Patient &amp; OPD Visit</h3>
+        <button class="close-btn" onclick="closeModal('patient-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="savePatient(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="p-name">Patient Full Name</label>
+            <input type="text" id="p-name" required />
+          </div>
+          <div class="form-group">
+            <label for="p-cnic">CNIC / Phone</label>
+            <input type="text" id="p-cnic" placeholder="e.g. 13302-1234567-1" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="p-age">Age (Years)</label>
+            <input type="number" id="p-age" min="0" max="120" required />
+          </div>
+          <div class="form-group">
+            <label for="p-gender">Gender</label>
+            <select id="p-gender" required>
+              <option value="M">Male (M)</option>
+              <option value="F">Female (F)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="p-visit-type">Visit Type</label>
+            <select id="p-visit-type" onchange="toggleStayInput()" required>
+              <option value="Outpatient">Outpatient (OPD)</option>
+              <option value="Inpatient">Inpatient (Admitted)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="p-stay">Length of Stay (Days)</label>
+            <input type="number" id="p-stay" min="0" value="0" disabled />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="p-dept">Specialization / Department</label>
+            <select id="p-dept" required>
+              <option value="General Medicine">General Medicine</option>
+              <option value="Cardiology">Cardiology</option>
+              <option value="Pediatrics">Pediatrics</option>
+              <option value="Orthopedics">Orthopedics</option>
+              <option value="Gynecology">Gynecology</option>
+              <option value="Emergency">Emergency</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="p-doctor">Assigned Doctor</label>
+            <input type="text" id="p-doctor" list="doctors-datalist" placeholder="Select or type doctor name" required />
+            <datalist id="doctors-datalist"></datalist>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="p-hospital">Hospital Facility</label>
+          <input type="text" id="p-hospital" placeholder="e.g. DHQ Hospital Haripur" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('patient-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Patient Record</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Staff Modal -->
+  <div id="staff-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Add Hospital Staff / Doctor</h3>
+        <button class="close-btn" onclick="closeModal('staff-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="saveStaff(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="s-name">Full Name</label>
+            <input type="text" id="s-name" placeholder="e.g. Dr. Ayesha Tariq" required />
+          </div>
+          <div class="form-group">
+            <label for="s-role">Designation / Role</label>
+            <select id="s-role" required>
+              <option value="Doctor">Doctor</option>
+              <option value="Nurse">Nurse</option>
+              <option value="Lab Technician">Lab Technician</option>
+              <option value="Pharmacist">Pharmacist</option>
+              <option value="Receptionist">Receptionist</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="s-spec">Specialization / Department</label>
+            <select id="s-spec" required>
+              <option value="General Medicine">General Medicine</option>
+              <option value="Cardiology">Cardiology</option>
+              <option value="Pediatrics">Pediatrics</option>
+              <option value="Orthopedics">Orthopedics</option>
+              <option value="Gynecology">Gynecology</option>
+              <option value="Emergency">Emergency</option>
+              <option value="Diagnostics">Diagnostics</option>
+              <option value="Pharmacy">Pharmacy</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="s-hospital">Hospital Facility</label>
+            <input type="text" id="s-hospital" placeholder="e.g. DHQ Hospital Haripur" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="s-phone">Contact Number</label>
+          <input type="text" id="s-phone" placeholder="e.g. 0300-1234567" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('staff-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add to Directory</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Lab Order Modal -->
+  <div id="lab-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Order Laboratory Test</h3>
+        <button class="close-btn" onclick="closeModal('lab-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="saveLabOrder(event)">
+        <div class="form-group">
+          <label for="l-patient">Patient MR# or Name</label>
+          <input type="text" id="l-patient" list="patients-datalist" placeholder="Select or enter patient" required />
+          <datalist id="patients-datalist"></datalist>
+        </div>
+        <div class="form-group">
+          <label for="l-test">Diagnostic Test Name</label>
+          <input type="text" id="l-test" placeholder="e.g. Complete Blood Count (CBC)" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('lab-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Lab Order</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Prescription Modal -->
+  <div id="rx-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Issue Pharmacy Prescription</h3>
+        <button class="close-btn" onclick="closeModal('rx-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="savePrescription(event)">
+        <div class="form-group">
+          <label for="rx-patient">Patient MR# or Name</label>
+          <input type="text" id="rx-patient" list="patients-datalist" placeholder="Select or enter patient" required />
+        </div>
+        <div class="form-group">
+          <label for="rx-med">Medicine &amp; Dosage Instructions</label>
+          <input type="text" id="rx-med" placeholder="e.g. Paracetamol 500mg — 1 tab twice daily" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('rx-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Send to Pharmacy</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. Inventory Modal -->
+  <div id="inv-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Add Inventory Supply</h3>
+        <button class="close-btn" onclick="closeModal('inv-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="saveInventory(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="i-name">Item / Medicine Name</label>
+            <input type="text" id="i-name" placeholder="e.g. Amoxicillin 250mg" required />
+          </div>
+          <div class="form-group">
+            <label for="i-cat">Category</label>
+            <select id="i-cat" required>
+              <option value="Medicine">Medicine</option>
+              <option value="Surgical Supply">Surgical Supply</option>
+              <option value="Lab Reagent">Lab Reagent</option>
+              <option value="Equipment">Equipment</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="i-qty">Quantity in Stock</label>
+            <input type="number" id="i-qty" min="0" required />
+          </div>
+          <div class="form-group">
+            <label for="i-reorder">Minimum Reorder Threshold</label>
+            <input type="number" id="i-reorder" min="1" value="20" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('inv-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. Announcement Modal -->
+  <div id="announcement-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Post Hospital Announcement</h3>
+        <button class="close-btn" onclick="closeModal('announcement-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="saveAnnouncement(event)">
+        <div class="form-group">
+          <label for="a-title">Notice Title</label>
+          <input type="text" id="a-title" placeholder="e.g. OPD Morning Shift Roster Update" required />
+        </div>
+        <div class="form-group">
+          <label for="a-body">Message Details</label>
+          <textarea id="a-body" rows="4" placeholder="Enter circular details..." required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('announcement-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Publish Notice</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7. HCI Principles Info Modal (Matches 'i' button next to Dashboard Title) -->
+  <div id="hci-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>HCI &amp; Nielsen Heuristics Built Into SEHAT ERP</h3>
+        <button class="close-btn" onclick="closeModal('hci-modal')" aria-label="Close">&times;</button>
+      </div>
+      <div class="hci-guide-body">
+        <ul class="hci-list">
+          <li><strong>1. Visibility of System Status:</strong> Persistent bottom dark status bar displays real-time action confirmations, timestamps, and loading states.</li>
+          <li><strong>2. Match Between System &amp; Real World:</strong> Uses standard clinical terminology (MR#, OPD, Inpatient/Outpatient, Rx) and logical patient intake flow.</li>
+          <li><strong>3. User Control &amp; Freedom:</strong> Includes one-click <em>Undo</em> on delete actions, clear modal <em>Cancel</em> buttons, and reversible status toggles.</li>
+          <li><strong>4. Consistency &amp; Standards:</strong> Uniform card radii, cobalt blue primary action pills, fixed left navigation rail, and standard iconography across all 8 views.</li>
+          <li><strong>5. Error Prevention &amp; Constraints:</strong> Role-Based Access Control (RBAC) disables unauthorized buttons; inpatient stay field stays locked unless "Inpatient" is selected.</li>
+          <li><strong>6. Recognition Rather Than Recall:</strong> Searchable datalists for doctors/patients, visible KPI summary cards, and dropdown menus minimize memory load.</li>
+          <li><strong>7. Flexibility &amp; Efficiency (Fitts' Law):</strong> Large clickable navigation targets, instant global search bar, and quick-action buttons on dashboard cards.</li>
+          <li><strong>8. Accessibility &amp; Universal Design:</strong> High-contrast light/dark theme toggle and status pills pairing text + icons (never relying on color alone).</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
