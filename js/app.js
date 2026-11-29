@@ -1,7 +1,7 @@
 /* ==========================================================================
    SEHAT ERP — Core Application Logic
    Cloud Sync via Supabase (Auth + Postgres Tables) & Real EmailJS 6-Digit OTP
-   with automatic localStorage fallback when offline.
+   with Role-Based Access Control (RBAC) and automatic localStorage fallback.
    ========================================================================== */
 
 const SUPABASE_URL = 'https://pdylioesdjbrtzxmtikk.supabase.co';
@@ -21,7 +21,8 @@ const STORAGE_KEYS = {
   SESSION: 'sehat_erp_session_v1',
   DATA: 'sehat_erp_data_v1',
   EMAIL_CFG: 'sehat_erp_emailjs_v1',
-  THEME: 'sehat_erp_theme_v1'
+  THEME: 'sehat_erp_theme_v1',
+  INV_DESC: 'sehat_erp_inv_desc_v1'
 };
 
 const COLLECTION_TABLES = {
@@ -32,6 +33,139 @@ const COLLECTION_TABLES = {
   inventory: { table: 'inventory', pk: 'item_id' },
   announcements: { table: 'announcements', pk: 'notice_id' }
 };
+
+/* ================= ROLE-BASED ACCESS CONTROL (RBAC) POLICIES ================= */
+const LEGACY_ROLE_MAP = {
+  'OPD Doctor': 'Doctor / Physician',
+  'Receptionist': 'Nurse / Triage',
+  'Lab Technician': 'Lab Technologist'
+};
+
+const ROLE_POLICIES = {
+  'Hospital Admin': {
+    views: ['dashboard', 'patients', 'staff', 'clinical', 'inventory', 'announcements', 'reports', 'settings'],
+    banner: {
+      badge: 'Hospital Admin',
+      title: 'Full Administrative Control',
+      desc: 'Unrestricted access to all 7 hospital modules, record creation/deletion, staff management, and EmailJS system settings.',
+      scope: 'Full System Access'
+    },
+    permissions: {
+      addPatient: true, editPatient: true, deletePatient: true,
+      addStaff: true, deleteStaff: true,
+      addLab: true, editLab: true, deleteLab: true,
+      addRx: true, editRx: true, deleteRx: true,
+      addInventory: true, restockInventory: true, dispenseInventory: true, deleteInventory: true,
+      postAnnouncement: true, deleteAnnouncement: true,
+      manageEmailSettings: true,
+      prioritizeClinical: null
+    }
+  },
+  'Doctor / Physician': {
+    views: ['dashboard', 'patients', 'staff', 'clinical', 'announcements', 'settings'],
+    banner: {
+      badge: 'Doctor / Physician',
+      title: 'Clinical Doctor Workspace',
+      desc: 'Full patient registration & status updates, diagnostic lab ordering, and prescription writing. Staff & circulars are read-only.',
+      scope: 'Clinical & EMR Scope'
+    },
+    permissions: {
+      addPatient: true, editPatient: true, deletePatient: false,
+      addStaff: false, deleteStaff: false,
+      addLab: true, editLab: false, deleteLab: false,
+      addRx: true, editRx: false, deleteRx: false,
+      addInventory: false, restockInventory: false, dispenseInventory: false, deleteInventory: false,
+      postAnnouncement: false, deleteAnnouncement: false,
+      manageEmailSettings: false,
+      prioritizeClinical: null
+    }
+  },
+  'Nurse / Triage': {
+    views: ['dashboard', 'patients', 'staff', 'announcements', 'settings'],
+    banner: {
+      badge: 'Nurse / Triage',
+      title: 'Nursing & OPD Triage Workspace',
+      desc: 'Register incoming patients for OPD/IPD triage and update patient status. Staff directory and circulars are read-only.',
+      scope: 'Patient Intake & Triage'
+    },
+    permissions: {
+      addPatient: true, editPatient: true, deletePatient: false,
+      addStaff: false, deleteStaff: false,
+      addLab: false, editLab: false, deleteLab: false,
+      addRx: false, editRx: false, deleteRx: false,
+      addInventory: false, restockInventory: false, dispenseInventory: false, deleteInventory: false,
+      postAnnouncement: false, deleteAnnouncement: false,
+      manageEmailSettings: false,
+      prioritizeClinical: null
+    }
+  },
+  'Lab Technologist': {
+    views: ['dashboard', 'clinical', 'announcements', 'settings'],
+    banner: {
+      badge: 'Lab Technologist',
+      title: 'Laboratory Diagnostic Console',
+      desc: 'Prioritized diagnostic queue with full lab test ordering and result status updates. Pharmacy prescriptions remain read-only.',
+      scope: 'Diagnostics Scope'
+    },
+    permissions: {
+      addPatient: false, editPatient: false, deletePatient: false,
+      addStaff: false, deleteStaff: false,
+      addLab: true, editLab: true, deleteLab: false,
+      addRx: false, editRx: false, deleteRx: false,
+      addInventory: false, restockInventory: false, dispenseInventory: false, deleteInventory: false,
+      postAnnouncement: false, deleteAnnouncement: false,
+      manageEmailSettings: false,
+      prioritizeClinical: 'lab'
+    }
+  },
+  'Pharmacist': {
+    views: ['dashboard', 'clinical', 'inventory', 'announcements', 'settings'],
+    banner: {
+      badge: 'Pharmacist',
+      title: 'Pharmacy & Stock Console',
+      desc: 'Prioritized prescription dispensing queue and medicine stock dispensing. Diagnostic lab orders remain read-only.',
+      scope: 'Dispensing & Stock Scope'
+    },
+    permissions: {
+      addPatient: false, editPatient: false, deletePatient: false,
+      addStaff: false, deleteStaff: false,
+      addLab: false, editLab: false, deleteLab: false,
+      addRx: false, editRx: true, deleteRx: false,
+      addInventory: false, restockInventory: false, dispenseInventory: true, deleteInventory: false,
+      postAnnouncement: false, deleteAnnouncement: false,
+      manageEmailSettings: false,
+      prioritizeClinical: 'pharmacy'
+    }
+  },
+  'Inventory / Store Manager': {
+    views: ['dashboard', 'inventory', 'reports', 'announcements', 'settings'],
+    banner: {
+      badge: 'Inventory / Store Manager',
+      title: 'Medical Inventory & Store Console',
+      desc: 'Full management of medicine stock, clinical descriptions, restocking, deletions, and inventory export reports.',
+      scope: 'Supply Chain & Reports'
+    },
+    permissions: {
+      addPatient: false, editPatient: false, deletePatient: false,
+      addStaff: false, deleteStaff: false,
+      addLab: false, editLab: false, deleteLab: false,
+      addRx: false, editRx: false, deleteRx: false,
+      addInventory: true, restockInventory: true, dispenseInventory: true, deleteInventory: true,
+      postAnnouncement: false, deleteAnnouncement: false,
+      manageEmailSettings: false,
+      prioritizeClinical: null
+    }
+  }
+};
+
+function normalizeRole(role) {
+  const mapped = LEGACY_ROLE_MAP[role] || role;
+  return ROLE_POLICIES[mapped] ? mapped : 'Hospital Admin';
+}
+
+function getRolePolicy(role) {
+  return ROLE_POLICIES[normalizeRole(role)];
+}
 
 // Clean initial state with ZERO dummy records so user enters their own data
 function getInitialData() {
@@ -52,6 +186,7 @@ let lastDeletedRecord = null;
 let ageChartInstance = null;
 let visitChartInstance = null;
 let isCloudSynced = false;
+let currentRolePolicy = ROLE_POLICIES['Hospital Admin'];
 
 // SHA-256 Password Hashing using Web Crypto API (used for offline localStorage fallback)
 async function hashPassword(password) {
@@ -82,6 +217,25 @@ function getEmailConfig() {
   };
 }
 
+function getCachedInvDescriptions() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEYS.INV_DESC)) || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function setCachedInvDescription(code, desc) {
+  if (!code) return;
+  const map = getCachedInvDescriptions();
+  if (desc) {
+    map[code] = desc;
+  } else {
+    delete map[code];
+  }
+  localStorage.setItem(STORAGE_KEYS.INV_DESC, JSON.stringify(map));
+}
+
 function nextUniqueCode(items, field, prefix, base) {
   const existing = new Set((items || []).map(item => item[field]).filter(Boolean));
   let num = base + (items ? items.length : 0);
@@ -89,6 +243,29 @@ function nextUniqueCode(items, field, prefix, base) {
     num++;
   }
   return `${prefix}${num}`;
+}
+
+/* ================= PASSWORD VISIBILITY & THEME UI ================= */
+const EYE_OPEN_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+function togglePasswordVisibility(inputId, btn) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const showPlain = input.type === 'password';
+  input.type = showPlain ? 'text' : 'password';
+  if (btn) {
+    btn.innerHTML = showPlain ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    btn.setAttribute('aria-label', showPlain ? 'Hide password' : 'Show password');
+  }
+}
+
+function syncThemeToggleUI() {
+  const isDark = document.body.classList.contains('dark-mode');
+  const lightEl = document.querySelector('#theme-toggle .theme-icon-light');
+  const darkEl = document.querySelector('#theme-toggle .theme-icon-dark');
+  if (lightEl) lightEl.classList.toggle('hidden', isDark);
+  if (darkEl) darkEl.classList.toggle('hidden', !isDark);
 }
 
 /* ================= SUPABASE ROW MAPPERS ================= */
@@ -204,25 +381,32 @@ function mapRxToDb(r) {
 
 function mapInventoryFromDb(row) {
   const pkCol = Object.prototype.hasOwnProperty.call(row, 'item_id') ? 'item_id' : 'id';
+  const code = row.item_code ?? row.code ?? '';
+  const cachedDesc = getCachedInvDescriptions()[code] || '';
   return {
     id: row.item_id ?? row.id,
     _pkCol: pkCol,
-    code: row.item_code ?? row.code ?? '',
+    code,
     name: row.item_name ?? row.name ?? '',
     category: row.category ?? 'Medicine',
+    description: row.description ?? cachedDesc,
     qty: Number(row.quantity_in_stock ?? row.qty ?? 0),
     reorderLevel: Number(row.reorder_threshold ?? row.reorderLevel ?? 20)
   };
 }
 
-function mapInventoryToDb(i) {
-  return {
+function mapInventoryToDb(i, includeDescription = true) {
+  const payload = {
     item_code: i.code,
     item_name: i.name,
     category: i.category,
     quantity_in_stock: i.qty,
     reorder_threshold: i.reorderLevel
   };
+  if (includeDescription) {
+    payload.description = i.description || '';
+  }
+  return payload;
 }
 
 function mapAnnouncementFromDb(row) {
@@ -261,7 +445,7 @@ function buildSessionUser(sbUser, fallback = {}) {
     id: (sbUser && sbUser.id) || fallback.id || ('USR-' + Date.now()),
     name: meta.name || fallback.name || (sbUser && sbUser.email ? sbUser.email.split('@')[0] : 'Staff Member'),
     email: (sbUser && sbUser.email) || fallback.email || '',
-    role: meta.role || fallback.role || 'Hospital Admin',
+    role: normalizeRole(meta.role || fallback.role || 'Hospital Admin'),
     hospital: meta.hospital || fallback.hospital || '',
     verified: true
   };
@@ -339,12 +523,25 @@ function switchAuthTab(tab) {
 async function handleRegister(event) {
   event.preventDefault();
   const name = document.getElementById('reg-name').value.trim();
-  const role = document.getElementById('reg-role').value;
+  const role = normalizeRole(document.getElementById('reg-role').value);
   const hospital = document.getElementById('reg-hospital').value.trim();
   const email = document.getElementById('reg-email').value.trim().toLowerCase();
   const password = document.getElementById('reg-password').value;
+  const confirmPassword = document.getElementById('reg-confirm-password').value;
   const errBox = document.getElementById('register-error');
   errBox.classList.add('hidden');
+
+  if (password.length < 6) {
+    errBox.textContent = 'Password must be at least 6 characters long.';
+    errBox.classList.remove('hidden');
+    return;
+  }
+
+  if (password !== confirmPassword) {
+    errBox.textContent = 'Passwords do not match. Please enter the exact same password in both fields.';
+    errBox.classList.remove('hidden');
+    return;
+  }
 
   // Generate 6-digit OTP and hold registration data in memory until verified
   const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
@@ -423,7 +620,6 @@ async function handleVerifyOTP(event) {
 
       let activeUser = data && data.user;
       if (data && !data.session) {
-        // Attempt immediate sign-in in case Supabase created user without auto-session
         const signInRes = await sb.auth.signInWithPassword({ email, password });
         if (signInRes.error) {
           errBox.textContent = signInRes.error.message.includes('Email not confirmed')
@@ -516,6 +712,7 @@ async function handleLogin(event) {
     return;
   }
 
+  matched.role = normalizeRole(matched.role);
   localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(matched));
   await initAuthenticatedApp();
   showStatusBanner(`Signed in as ${matched.name} (${matched.role})`, false);
@@ -535,36 +732,56 @@ async function handleLogout() {
   document.getElementById('auth-screen').classList.remove('hidden');
 }
 
-/* ================= ROLE-BASED ACCESS CONTROL (NORMAN'S CONSTRAINTS) ================= */
+/* ================= ROLE-BASED ACCESS CONTROL APPLICATION ================= */
+function toggleElementVisibility(el, isVisible) {
+  if (!el) return;
+  el.classList.toggle('hidden', !isVisible);
+}
+
 function applyRoleConstraints(user) {
-  const role = user.role;
-  const btnPatient = document.getElementById('btn-open-patient-modal');
-  const btnStaff = document.getElementById('btn-open-staff-modal');
-  const btnLab = document.getElementById('btn-open-lab-modal');
-  const btnRx = document.getElementById('btn-open-rx-modal');
-  const btnInv = document.getElementById('btn-open-inv-modal');
+  const role = normalizeRole(user.role);
+  const policy = getRolePolicy(role);
+  currentRolePolicy = policy;
+  const perms = policy.permissions;
 
-  // Reset all buttons first
-  [btnPatient, btnStaff, btnLab, btnRx, btnInv].forEach(b => { if (b) b.disabled = false; });
+  // Dashboard Role Workspace Banner
+  const banner = document.getElementById('role-workspace-banner');
+  if (banner) {
+    document.getElementById('role-banner-badge').textContent = policy.banner.badge;
+    document.getElementById('role-banner-title').textContent = policy.banner.title;
+    document.getElementById('role-banner-desc').textContent = policy.banner.desc;
+    document.getElementById('role-banner-scope').textContent = policy.banner.scope;
+    banner.classList.remove('hidden');
+  }
 
-  // Apply Norman's Constraint principle: disable actions outside the user's clinical role
-  if (role === 'Receptionist') {
-    btnStaff.disabled = true;
-    btnLab.disabled = true;
-    btnRx.disabled = true;
-    btnInv.disabled = true;
-  } else if (role === 'OPD Doctor') {
-    btnStaff.disabled = true;
-    btnInv.disabled = true;
-  } else if (role === 'Lab Technician') {
-    btnPatient.disabled = true;
-    btnStaff.disabled = true;
-    btnRx.disabled = true;
-    btnInv.disabled = true;
-  } else if (role === 'Pharmacist') {
-    btnPatient.disabled = true;
-    btnStaff.disabled = true;
-    btnLab.disabled = true;
+  // Filter Sidebar Navigation Links
+  document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
+    const view = btn.getAttribute('data-view');
+    const allowed = policy.views.includes(view);
+    btn.classList.toggle('hidden', !allowed);
+  });
+
+  // Ensure user isn't stuck on a restricted view
+  const activeSec = document.querySelector('.view-section:not(.hidden)');
+  const activeView = activeSec ? activeSec.id.replace('view-', '') : 'dashboard';
+  if (!policy.views.includes(activeView)) {
+    navigateTo('dashboard');
+  }
+
+  // Toggle Action Buttons & Cards
+  toggleElementVisibility(document.getElementById('btn-dash-register-patient'), policy.views.includes('patients') && perms.addPatient);
+  toggleElementVisibility(document.getElementById('btn-open-patient-modal'), perms.addPatient);
+  toggleElementVisibility(document.getElementById('btn-open-staff-modal'), perms.addStaff);
+  toggleElementVisibility(document.getElementById('btn-open-lab-modal'), perms.addLab);
+  toggleElementVisibility(document.getElementById('btn-open-rx-modal'), perms.addRx);
+  toggleElementVisibility(document.getElementById('btn-open-inv-modal'), perms.addInventory);
+  toggleElementVisibility(document.getElementById('btn-open-announcement-modal'), perms.postAnnouncement);
+  toggleElementVisibility(document.getElementById('emailjs-settings-card'), perms.manageEmailSettings);
+
+  // Prioritize Pharmacy panel for Pharmacist role
+  const clinicalGrid = document.getElementById('clinical-grid');
+  if (clinicalGrid) {
+    clinicalGrid.classList.toggle('prioritize-pharmacy', perms.prioritizeClinical === 'pharmacy');
   }
 }
 
@@ -572,6 +789,8 @@ function applyRoleConstraints(user) {
 async function initAuthenticatedApp() {
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (!session) return;
+
+  session.role = normalizeRole(session.role);
 
   document.getElementById('auth-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
@@ -609,8 +828,12 @@ async function initAuthenticatedApp() {
 }
 
 function navigateTo(viewId) {
+  if (currentRolePolicy && !currentRolePolicy.views.includes(viewId)) {
+    viewId = 'dashboard';
+  }
   document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
-  document.getElementById(`view-${viewId}`).classList.remove('hidden');
+  const target = document.getElementById(`view-${viewId}`);
+  if (target) target.classList.remove('hidden');
 
   document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
   const activeNav = document.querySelector(`.nav-item[data-view="${viewId}"]`);
@@ -638,10 +861,11 @@ function toggleDarkMode() {
   document.body.classList.toggle('dark-mode');
   const isDark = document.body.classList.contains('dark-mode');
   localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
+  syncThemeToggleUI();
   refreshDashboard();
 }
 
-/* ================= MODALS & STATUS FEEDBACK (NIELSEN HEURISTIC 1 & 3) ================= */
+/* ================= MODALS, PRESETS & STATUS FEEDBACK ================= */
 function openModal(id) {
   document.getElementById(id).classList.remove('hidden');
 }
@@ -652,6 +876,21 @@ function closeModal(id) {
 
 function openHCIModal() {
   openModal('hci-modal');
+}
+
+function applyLabPreset(testName) {
+  const input = document.getElementById('l-test');
+  const select = document.getElementById('l-test-preset');
+  if (input && testName) {
+    input.value = testName;
+  }
+  if (select && testName) {
+    select.value = testName;
+  }
+  document.querySelectorAll('#lab-preset-chips .preset-chip').forEach(chip => {
+    const matches = testName && chip.getAttribute('onclick')?.includes(testName);
+    chip.classList.toggle('active', Boolean(matches));
+  });
 }
 
 function toggleStayInput() {
@@ -692,11 +931,22 @@ async function undoLastAction() {
     const { collection, table, item } = lastDeletedRecord;
     const mapper = COLLECTION_MAPPERS[collection];
     try {
-      const { data, error } = await sb
+      let { data, error } = await sb
         .from(table)
         .insert(mapper.toDb(item))
         .select()
         .single();
+
+      if (error && collection === 'inventory' && error.message && error.message.toLowerCase().includes('description')) {
+        const retry = await sb
+          .from(table)
+          .insert(mapInventoryToDb(item, false))
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) {
         showStatusBanner(`Undo failed: ${error.message}`, false);
         return;
@@ -726,6 +976,7 @@ async function undoLastAction() {
 /* ================= CRUD OPERATIONS (SUPABASE CLOUD + LOCAL FALLBACK) ================= */
 async function savePatient(event) {
   event.preventDefault();
+  if (!currentRolePolicy.permissions.addPatient) return;
   const form = event.target;
   const mrNumber = nextUniqueCode(appData.patients, 'mrNumber', 'MR-', 1001);
   const draft = {
@@ -778,6 +1029,7 @@ async function savePatient(event) {
 }
 
 async function togglePatientStatus(id) {
+  if (!currentRolePolicy.permissions.editPatient) return;
   const p = appData.patients.find(item => item.id === id);
   if (!p) return;
   const nextStatus = p.status === 'Active' ? 'Discharged' : 'Active';
@@ -811,6 +1063,20 @@ async function togglePatientStatus(id) {
 }
 
 async function deleteRecord(collection, id, label) {
+  const perms = currentRolePolicy.permissions;
+  const deletePermMap = {
+    patients: perms.deletePatient,
+    staff: perms.deleteStaff,
+    labOrders: perms.deleteLab,
+    prescriptions: perms.deleteRx,
+    inventory: perms.deleteInventory,
+    announcements: perms.deleteAnnouncement
+  };
+  if (!deletePermMap[collection]) {
+    showStatusBanner('Your assigned role does not have permission to delete this record.', false);
+    return;
+  }
+
   const snapshotBefore = JSON.stringify(appData);
   const removedItem = appData[collection].find(item => item.id === id);
   const meta = COLLECTION_TABLES[collection];
@@ -842,6 +1108,7 @@ async function deleteRecord(collection, id, label) {
 
 async function saveStaff(event) {
   event.preventDefault();
+  if (!currentRolePolicy.permissions.addStaff) return;
   const form = event.target;
   const staffId = nextUniqueCode(appData.staff, 'staffId', 'STF-', 101);
   const draft = {
@@ -889,6 +1156,7 @@ async function saveStaff(event) {
 
 async function saveLabOrder(event) {
   event.preventDefault();
+  if (!currentRolePolicy.permissions.addLab) return;
   const form = event.target;
   const testId = nextUniqueCode(appData.labOrders, 'testId', 'LAB-', 501);
   const draft = {
@@ -924,12 +1192,14 @@ async function saveLabOrder(event) {
   appData.labOrders.unshift(order);
   saveData();
   form.reset();
+  document.querySelectorAll('#lab-preset-chips .preset-chip').forEach(c => c.classList.remove('active'));
   closeModal('lab-modal');
   renderAll();
   showStatusBanner(`Lab order ${order.testId} created.`, false);
 }
 
 async function advanceLabStatus(id) {
+  if (!currentRolePolicy.permissions.editLab) return;
   const item = appData.labOrders.find(x => x.id === id);
   if (!item) return;
   const nextStatus = item.status === 'Pending Sample' ? 'Result Ready' : 'Pending Sample';
@@ -964,6 +1234,7 @@ async function advanceLabStatus(id) {
 
 async function savePrescription(event) {
   event.preventDefault();
+  if (!currentRolePolicy.permissions.addRx) return;
   const form = event.target;
   const rxId = nextUniqueCode(appData.prescriptions, 'rxId', 'RX-', 301);
   const draft = {
@@ -1005,6 +1276,7 @@ async function savePrescription(event) {
 }
 
 async function dispensePrescription(id) {
+  if (!currentRolePolicy.permissions.editRx) return;
   const item = appData.prescriptions.find(x => x.id === id);
   if (!item) return;
   const nextStatus = item.status === 'Queued' ? 'Dispensed' : 'Queued';
@@ -1039,29 +1311,45 @@ async function dispensePrescription(id) {
 
 async function saveInventory(event) {
   event.preventDefault();
+  if (!currentRolePolicy.permissions.addInventory) return;
   const form = event.target;
   const code = nextUniqueCode(appData.inventory, 'code', 'INV-', 201);
   const draft = {
     code,
     name: document.getElementById('i-name').value.trim(),
     category: document.getElementById('i-cat').value,
+    description: document.getElementById('i-description').value.trim(),
     qty: Number(document.getElementById('i-qty').value),
     reorderLevel: Number(document.getElementById('i-reorder').value)
   };
 
+  setCachedInvDescription(code, draft.description);
+
   let item = null;
   if (sb) {
     try {
-      const { data, error } = await sb
+      let { data, error } = await sb
         .from('inventory')
-        .insert(mapInventoryToDb(draft))
+        .insert(mapInventoryToDb(draft, true))
         .select()
         .single();
+
+      if (error && error.message && error.message.toLowerCase().includes('description')) {
+        const retry = await sb
+          .from('inventory')
+          .insert(mapInventoryToDb(draft, false))
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) {
         showStatusBanner(`Supabase error adding inventory: ${error.message}`, false);
         return;
       }
       item = mapInventoryFromDb(data);
+      if (!item.description) item.description = draft.description;
       isCloudSynced = true;
     } catch (err) {
       console.warn('Supabase saveInventory offline fallback:', err);
@@ -1081,6 +1369,10 @@ async function saveInventory(event) {
 }
 
 async function adjustStock(id, delta) {
+  const perms = currentRolePolicy.permissions;
+  if (delta > 0 && !perms.restockInventory) return;
+  if (delta < 0 && !perms.dispenseInventory) return;
+
   const item = appData.inventory.find(x => x.id === id);
   if (!item) return;
   const nextQty = Math.max(0, item.qty + delta);
@@ -1115,6 +1407,7 @@ async function adjustStock(id, delta) {
 
 async function saveAnnouncement(event) {
   event.preventDefault();
+  if (!currentRolePolicy.permissions.postAnnouncement) return;
   const form = event.target;
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   const draft = {
@@ -1171,7 +1464,6 @@ function renderAll() {
 }
 
 function populateDynamicDropdowns() {
-  // Populate Hospital & Doctor filter dropdowns from user-entered records
   const hospSelect = document.getElementById('filter-hospital');
   const docSelect = document.getElementById('filter-doctor');
   const docDatalist = document.getElementById('doctors-datalist');
@@ -1213,7 +1505,6 @@ function refreshDashboard() {
     (!fDate || p.date === fDate)
   );
 
-  // Update 4 KPI Cards
   document.getElementById('kpi-doctors').textContent = filteredDoctors.length;
   const femaleCount = filteredPatients.filter(p => p.gender === 'F').length;
   const maleCount = filteredPatients.filter(p => p.gender === 'M').length;
@@ -1227,13 +1518,12 @@ function refreshDashboard() {
   document.getElementById('kpi-stay').textContent = `${avgStay} days`;
   document.getElementById('kpi-admitted').textContent = String(inpatients.filter(p => p.status === 'Active').length).padStart(2, '0');
 
-  // Render Upcoming OPD Appointments list on Dashboard
   const apptList = document.getElementById('dashboard-appointments-list');
   if (filteredPatients.length === 0) {
     apptList.innerHTML = `
       <div class="empty-state">
         <p>No appointments scheduled yet.</p>
-        <span>Go to <strong>Patients &amp; OPD</strong> to register your first patient.</span>
+        <span>Use <strong>Patients &amp; OPD</strong> to register incoming patients.</span>
       </div>`;
   } else {
     apptList.innerHTML = filteredPatients.slice(0, 5).map(p => `
@@ -1247,7 +1537,6 @@ function refreshDashboard() {
     `).join('');
   }
 
-  // Render Specialization Horizontal Breakdown
   const specContainer = document.getElementById('specialization-bars');
   const specs = ['General Medicine', 'Cardiology', 'Pediatrics', 'Orthopedics', 'Gynecology', 'Emergency'];
   if (filteredPatients.length === 0) {
@@ -1293,7 +1582,6 @@ function renderCharts(patients) {
   donutEmpty.classList.add('hidden');
   lineEmpty.classList.add('hidden');
 
-  // Age Group Donut Chart
   const ageBuckets = [
     patients.filter(p => p.age <= 10).length,
     patients.filter(p => p.age > 10 && p.age <= 30).length,
@@ -1322,7 +1610,6 @@ function renderCharts(patients) {
     }
   });
 
-  // Visit Type Smooth Line Chart grouped by Date
   const dates = [...new Set(patients.map(p => p.date))].sort();
   const inSeries = dates.map(d => patients.filter(p => p.date === d && p.visitType === 'Inpatient').length);
   const outSeries = dates.map(d => patients.filter(p => p.date === d && p.visitType === 'Outpatient').length);
@@ -1363,109 +1650,148 @@ function renderCharts(patients) {
 
 function renderPatientsTable() {
   const tbody = document.getElementById('patients-table-body');
+  const perms = currentRolePolicy.permissions;
   if (appData.patients.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-secondary);">No patient records yet. Click <strong>+ Register New Patient</strong> to add records.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-secondary);">No patient records yet.</td></tr>';
     return;
   }
-  tbody.innerHTML = appData.patients.map(p => `
-    <tr>
-      <td><strong>${p.mrNumber}</strong></td>
-      <td>${p.name}</td>
-      <td>${p.age}y / ${p.gender}</td>
-      <td>${p.visitType}</td>
-      <td>${p.department}</td>
-      <td>${p.doctor}</td>
-      <td>${p.stayDays}</td>
-      <td><span class="status-pill ${p.status === 'Active' ? 'status-info' : 'status-ok'}">${p.status}</span></td>
-      <td>
-        <button class="btn btn-secondary btn-sm" onclick="togglePatientStatus(${p.id})">Toggle Status</button>
-        <button class="btn-danger-outline" onclick="deleteRecord('patients', ${p.id}, '${p.mrNumber}')">Delete</button>
-      </td>
-    </tr>
-  `).join('');
+  tbody.innerHTML = appData.patients.map(p => {
+    const actions = [];
+    if (perms.editPatient) actions.push(`<button class="btn btn-secondary btn-sm" onclick="togglePatientStatus(${p.id})">Toggle Status</button>`);
+    if (perms.deletePatient) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('patients', ${p.id}, '${p.mrNumber}')">Delete</button>`);
+    const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+
+    return `
+      <tr>
+        <td><strong>${p.mrNumber}</strong></td>
+        <td>${p.name}</td>
+        <td>${p.age}y / ${p.gender}</td>
+        <td>${p.visitType}</td>
+        <td>${p.department}</td>
+        <td>${p.doctor}</td>
+        <td>${p.stayDays}</td>
+        <td><span class="status-pill ${p.status === 'Active' ? 'status-info' : 'status-ok'}">${p.status}</span></td>
+        <td>${actionsHtml}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 function renderStaffTable() {
   const tbody = document.getElementById('staff-table-body');
+  const perms = currentRolePolicy.permissions;
   if (appData.staff.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members added yet. Click <strong>+ Add Staff Member</strong> to build your directory.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members added yet.</td></tr>';
     return;
   }
-  tbody.innerHTML = appData.staff.map(s => `
-    <tr>
-      <td><strong>${s.staffId}</strong></td>
-      <td>${s.name}</td>
-      <td>${s.role}</td>
-      <td>${s.specialization}</td>
-      <td>${s.hospital}</td>
-      <td>${s.phone}</td>
-      <td><span class="status-pill ${s.onDuty === false ? 'status-warn' : 'status-ok'}">${s.onDuty === false ? 'Off Duty' : 'On Duty'}</span></td>
-      <td>
-        <button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${s.name}')">Remove</button>
-      </td>
-    </tr>
-  `).join('');
+  tbody.innerHTML = appData.staff.map(s => {
+    const actionHtml = perms.deleteStaff
+      ? `<button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${s.name}')">Remove</button>`
+      : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+
+    return `
+      <tr>
+        <td><strong>${s.staffId}</strong></td>
+        <td>${s.name}</td>
+        <td>${s.role}</td>
+        <td>${s.specialization}</td>
+        <td>${s.hospital}</td>
+        <td>${s.phone}</td>
+        <td><span class="status-pill ${s.onDuty === false ? 'status-warn' : 'status-ok'}">${s.onDuty === false ? 'Off Duty' : 'On Duty'}</span></td>
+        <td>${actionHtml}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 function renderClinicalTables() {
+  const perms = currentRolePolicy.permissions;
   const labBody = document.getElementById('lab-table-body');
   if (appData.labOrders.length === 0) {
     labBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No lab tests ordered yet.</td></tr>';
   } else {
-    labBody.innerHTML = appData.labOrders.map(l => `
-      <tr>
-        <td><strong>${l.testId}</strong></td>
-        <td>${l.patient}</td>
-        <td>${l.testName}</td>
-        <td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td>
-        <td>
-          <button class="btn btn-secondary btn-sm" onclick="advanceLabStatus(${l.id})">Update</button>
-          <button class="btn-danger-outline" onclick="deleteRecord('labOrders', ${l.id}, '${l.testId}')">&times;</button>
-        </td>
-      </tr>
-    `).join('');
+    labBody.innerHTML = appData.labOrders.map(l => {
+      const actions = [];
+      if (perms.editLab) actions.push(`<button class="btn btn-secondary btn-sm" onclick="advanceLabStatus(${l.id})">Update</button>`);
+      if (perms.deleteLab) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('labOrders', ${l.id}, '${l.testId}')">&times;</button>`);
+      const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+
+      return `
+        <tr>
+          <td><strong>${l.testId}</strong></td>
+          <td>${l.patient}</td>
+          <td>${l.testName}</td>
+          <td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td>
+          <td>${actionsHtml}</td>
+        </tr>
+      `;
+    }).join('');
   }
 
   const rxBody = document.getElementById('rx-table-body');
   if (appData.prescriptions.length === 0) {
     rxBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No prescriptions issued yet.</td></tr>';
   } else {
-    rxBody.innerHTML = appData.prescriptions.map(r => `
-      <tr>
-        <td><strong>${r.rxId}</strong></td>
-        <td>${r.patient}</td>
-        <td>${r.medication}</td>
-        <td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td>
-        <td>
-          <button class="btn btn-secondary btn-sm" onclick="dispensePrescription(${r.id})">Dispense</button>
-          <button class="btn-danger-outline" onclick="deleteRecord('prescriptions', ${r.id}, '${r.rxId}')">&times;</button>
-        </td>
-      </tr>
-    `).join('');
+    rxBody.innerHTML = appData.prescriptions.map(r => {
+      const actions = [];
+      if (perms.editRx) actions.push(`<button class="btn btn-secondary btn-sm" onclick="dispensePrescription(${r.id})">Dispense</button>`);
+      if (perms.deleteRx) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('prescriptions', ${r.id}, '${r.rxId}')">&times;</button>`);
+      const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+
+      return `
+        <tr>
+          <td><strong>${r.rxId}</strong></td>
+          <td>${r.patient}</td>
+          <td>${r.medication}</td>
+          <td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td>
+          <td>${actionsHtml}</td>
+        </tr>
+      `;
+    }).join('');
   }
 }
 
 function renderInventoryTable() {
   const tbody = document.getElementById('inventory-table-body');
-  if (appData.inventory.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-secondary);">Inventory is currently empty. Click <strong>+ Add Inventory Item</strong> to add medicines or supplies.</td></tr>';
+  const perms = currentRolePolicy.permissions;
+  const searchInput = document.getElementById('inventory-search-input');
+  const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
+  const filtered = q
+    ? appData.inventory.filter(item =>
+        (item.name || '').toLowerCase().includes(q) ||
+        (item.code || '').toLowerCase().includes(q) ||
+        (item.category || '').toLowerCase().includes(q) ||
+        (item.description || '').toLowerCase().includes(q)
+      )
+    : appData.inventory;
+
+  if (filtered.length === 0) {
+    const emptyMsg = q
+      ? `No inventory items matched "<strong>${q}</strong>".`
+      : 'Inventory is currently empty.';
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">${emptyMsg}</td></tr>`;
     return;
   }
-  tbody.innerHTML = appData.inventory.map(item => {
+
+  tbody.innerHTML = filtered.map(item => {
     const isLow = item.qty <= item.reorderLevel;
+    const actions = [];
+    if (perms.restockInventory) actions.push(`<button class="btn btn-secondary btn-sm" onclick="adjustStock(${item.id}, 10)">+10</button>`);
+    if (perms.dispenseInventory) actions.push(`<button class="btn btn-secondary btn-sm" onclick="adjustStock(${item.id}, -1)">-1</button>`);
+    if (perms.deleteInventory) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('inventory', ${item.id}, '${item.name}')">Delete</button>`);
+    const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+
     return `
       <tr>
         <td><strong>${item.code}</strong></td>
         <td>${item.name}</td>
         <td>${item.category}</td>
+        <td><span style="color:var(--text-secondary); font-size:0.84rem;">${item.description || '—'}</span></td>
         <td><strong>${item.qty}</strong></td>
         <td>${item.reorderLevel}</td>
         <td><span class="status-pill ${isLow ? 'status-danger' : 'status-ok'}">${isLow ? 'Low Stock' : 'In Stock'}</span></td>
-        <td>
-          <button class="btn btn-secondary btn-sm" onclick="adjustStock(${item.id}, 10)">+10</button>
-          <button class="btn btn-secondary btn-sm" onclick="adjustStock(${item.id}, -1)">-1</button>
-          <button class="btn-danger-outline" onclick="deleteRecord('inventory', ${item.id}, '${item.name}')">Delete</button>
-        </td>
+        <td>${actionsHtml}</td>
       </tr>`;
   }).join('');
 }
@@ -1473,9 +1799,10 @@ function renderInventoryTable() {
 function renderAnnouncements() {
   const container = document.getElementById('announcements-list');
   const badge = document.getElementById('notif-badge');
+  const perms = currentRolePolicy.permissions;
   if (appData.announcements.length === 0) {
     badge.classList.add('hidden');
-    container.innerHTML = '<div class="panel-card empty-state"><p>No announcements posted.</p><span>Click <strong>+ Post Announcement</strong> to publish hospital circulars.</span></div>';
+    container.innerHTML = '<div class="panel-card empty-state"><p>No announcements posted.</p><span>Hospital circulars and emergency updates will appear here.</span></div>';
     return;
   }
   badge.classList.remove('hidden');
@@ -1483,7 +1810,7 @@ function renderAnnouncements() {
     <div class="notice-card">
       <div style="display:flex; justify-content:space-between; align-items:start;">
         <h3>${a.title}</h3>
-        <button class="btn-danger-outline" onclick="deleteRecord('announcements', ${a.id}, 'Notice')">&times;</button>
+        ${perms.deleteAnnouncement ? `<button class="btn-danger-outline" onclick="deleteRecord('announcements', ${a.id}, 'Notice')">&times;</button>` : ''}
       </div>
       <p style="margin-top:8px; font-size:0.9rem;">${a.body}</p>
       <div class="notice-meta">Posted by ${a.author} &bull; ${a.timestamp}</div>
@@ -1503,16 +1830,35 @@ function updateReportCounters() {
 function handleGlobalSearch(query) {
   const q = query.trim().toLowerCase();
   if (!q) return;
-  const foundPatient = appData.patients.find(p => p.name.toLowerCase().includes(q) || p.mrNumber.toLowerCase().includes(q));
-  if (foundPatient) {
-    navigateTo('patients');
-    showStatusBanner(`Found patient ${foundPatient.name} (${foundPatient.mrNumber}).`, false);
-    return;
+  if (currentRolePolicy.views.includes('patients')) {
+    const foundPatient = appData.patients.find(p => p.name.toLowerCase().includes(q) || p.mrNumber.toLowerCase().includes(q));
+    if (foundPatient) {
+      navigateTo('patients');
+      showStatusBanner(`Found patient ${foundPatient.name} (${foundPatient.mrNumber}).`, false);
+      return;
+    }
   }
-  const foundStaff = appData.staff.find(s => s.name.toLowerCase().includes(q) || s.staffId.toLowerCase().includes(q));
-  if (foundStaff) {
-    navigateTo('staff');
-    showStatusBanner(`Found staff member ${foundStaff.name} (${foundStaff.role}).`, false);
+  if (currentRolePolicy.views.includes('staff')) {
+    const foundStaff = appData.staff.find(s => s.name.toLowerCase().includes(q) || s.staffId.toLowerCase().includes(q));
+    if (foundStaff) {
+      navigateTo('staff');
+      showStatusBanner(`Found staff member ${foundStaff.name} (${foundStaff.role}).`, false);
+      return;
+    }
+  }
+  if (currentRolePolicy.views.includes('inventory')) {
+    const foundInv = appData.inventory.find(i =>
+      (i.name || '').toLowerCase().includes(q) ||
+      (i.description || '').toLowerCase().includes(q) ||
+      (i.code || '').toLowerCase().includes(q)
+    );
+    if (foundInv) {
+      const invSearch = document.getElementById('inventory-search-input');
+      if (invSearch) invSearch.value = query.trim();
+      renderInventoryTable();
+      navigateTo('inventory');
+      showStatusBanner(`Found inventory item ${foundInv.name} (${foundInv.code}).`, false);
+    }
   }
 }
 
@@ -1583,6 +1929,7 @@ function importAllJSON(event) {
 
 function saveEmailConfig(event) {
   event.preventDefault();
+  if (!currentRolePolicy.permissions.manageEmailSettings) return;
   const cfg = {
     publicKey: document.getElementById('ejs-public-key').value.trim(),
     serviceId: document.getElementById('ejs-service-id').value.trim(),
@@ -1597,6 +1944,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (localStorage.getItem(STORAGE_KEYS.THEME) === 'dark') {
     document.body.classList.add('dark-mode');
   }
+  syncThemeToggleUI();
 
   if (sb) {
     try {
