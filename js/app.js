@@ -1,10 +1,20 @@
 /* ==========================================================================
    SEHAT ERP — Core Application Logic
-   Supports Java REST API + XAMPP MySQL (http://localhost:8081/api)
-   with automatic fallback to browser localStorage when offline / on Vercel.
+   Cloud Sync via Supabase (Auth + Postgres Tables) & Real EmailJS 6-Digit OTP
+   with automatic localStorage fallback when offline.
    ========================================================================== */
 
-const API_BASE = 'http://localhost:8081/api';
+const SUPABASE_URL = 'https://pdylioesdjbrtzxmtikk.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_E9BUcMpSfIByXel3hxEXHw_G7XB-ksi';
+const sb = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+const DEFAULT_EMAILJS_CFG = {
+  publicKey: 'YIkYVPkUwWgfGA734',
+  serviceId: 'service_g6loskg',
+  templateId: 'template_yiej2r9'
+};
 
 const STORAGE_KEYS = {
   USERS: 'sehat_erp_users_v1',
@@ -14,13 +24,13 @@ const STORAGE_KEYS = {
   THEME: 'sehat_erp_theme_v1'
 };
 
-const COLLECTION_ENDPOINTS = {
-  patients: 'patients',
-  staff: 'staff_directory',
-  labOrders: 'lab_orders',
-  prescriptions: 'prescriptions',
-  inventory: 'inventory',
-  announcements: 'announcements'
+const COLLECTION_TABLES = {
+  patients: { table: 'patients', pk: 'patient_id' },
+  staff: { table: 'staff_directory', pk: 'staff_id' },
+  labOrders: { table: 'lab_orders', pk: 'lab_id' },
+  prescriptions: { table: 'prescriptions', pk: 'rx_id' },
+  inventory: { table: 'inventory', pk: 'item_id' },
+  announcements: { table: 'announcements', pk: 'notice_id' }
 };
 
 // Clean initial state with ZERO dummy records so user enters their own data
@@ -41,9 +51,9 @@ let lastDeletedSnapshot = null;
 let lastDeletedRecord = null;
 let ageChartInstance = null;
 let visitChartInstance = null;
-let isBackendOnline = false;
+let isCloudSynced = false;
 
-// SHA-256 Password Hashing using Web Crypto API (with safe fallback if not in secure context)
+// SHA-256 Password Hashing using Web Crypto API (used for offline localStorage fallback)
 async function hashPassword(password) {
   if (window.crypto && window.crypto.subtle) {
     const encoder = new TextEncoder();
@@ -58,87 +68,250 @@ function saveData() {
   localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(appData));
 }
 
-/* ================= JAVA REST API CLIENT & OFFLINE FALLBACK ================= */
-async function apiRequest(endpoint, options = {}, timeoutMs = 4000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
+function getEmailConfig() {
+  let saved = {};
   try {
-    const response = await fetch(`${API_BASE}${endpoint}`, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {})
-      }
-    });
-    clearTimeout(timer);
-
-    const text = await response.text();
-    const data = text ? JSON.parse(text) : {};
-
-    if (!response.ok) {
-      const apiErr = new Error(data.error || `API request failed (${response.status})`);
-      apiErr.isApiError = true;
-      apiErr.status = response.status;
-      throw apiErr;
-    }
-
-    isBackendOnline = true;
-    return data;
-  } catch (err) {
-    clearTimeout(timer);
-    if (err && err.isApiError) {
-      throw err;
-    }
-    isBackendOnline = false;
-    const netErr = new Error('Java backend unreachable — using offline localStorage mode.');
-    netErr.isNetworkError = true;
-    throw netErr;
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.EMAIL_CFG)) || {};
+  } catch (_) {
+    saved = {};
   }
+  return {
+    publicKey: (saved.publicKey || '').trim() || DEFAULT_EMAILJS_CFG.publicKey,
+    serviceId: (saved.serviceId || '').trim() || DEFAULT_EMAILJS_CFG.serviceId,
+    templateId: (saved.templateId || '').trim() || DEFAULT_EMAILJS_CFG.templateId
+  };
 }
 
-async function checkBackendHealth() {
-  try {
-    const health = await apiRequest('/health', { method: 'GET' }, 1500);
-    isBackendOnline = health && health.status === 'ok';
-    return isBackendOnline;
-  } catch (err) {
-    isBackendOnline = false;
+function nextUniqueCode(items, field, prefix, base) {
+  const existing = new Set((items || []).map(item => item[field]).filter(Boolean));
+  let num = base + (items ? items.length : 0);
+  while (existing.has(`${prefix}${num}`)) {
+    num++;
+  }
+  return `${prefix}${num}`;
+}
+
+/* ================= SUPABASE ROW MAPPERS ================= */
+function mapPatientFromDb(row) {
+  const pkCol = Object.prototype.hasOwnProperty.call(row, 'patient_id') ? 'patient_id' : 'id';
+  return {
+    id: row.patient_id ?? row.id,
+    _pkCol: pkCol,
+    mrNumber: row.mr_number ?? row.mrNumber ?? '',
+    name: row.full_name ?? row.name ?? '',
+    cnic: row.cnic_or_phone ?? row.cnic ?? '',
+    age: Number(row.age ?? 0),
+    gender: row.gender ?? 'M',
+    visitType: row.visit_type ?? row.visitType ?? 'Outpatient',
+    stayDays: Number(row.length_of_stay_days ?? row.stayDays ?? 0),
+    department: row.department ?? 'General Medicine',
+    doctor: row.assigned_doctor ?? row.doctor ?? '',
+    hospital: row.hospital_name ?? row.hospital ?? '',
+    date: (row.visit_date ?? row.date ?? new Date().toISOString().split('T')[0]).toString().slice(0, 10),
+    status: row.status ?? 'Active'
+  };
+}
+
+function mapPatientToDb(p) {
+  return {
+    mr_number: p.mrNumber,
+    full_name: p.name,
+    cnic_or_phone: p.cnic,
+    age: p.age,
+    gender: p.gender,
+    visit_type: p.visitType,
+    length_of_stay_days: p.stayDays,
+    department: p.department,
+    assigned_doctor: p.doctor,
+    hospital_name: p.hospital,
+    visit_date: p.date,
+    status: p.status
+  };
+}
+
+function mapStaffFromDb(row) {
+  const pkCol = Object.prototype.hasOwnProperty.call(row, 'staff_id') ? 'staff_id' : 'id';
+  const dutyStatus = row.duty_status ?? row.dutyStatus;
+  const onDuty = typeof row.onDuty === 'boolean'
+    ? row.onDuty
+    : (dutyStatus ? dutyStatus !== 'Off Duty' : true);
+  return {
+    id: row.staff_id ?? row.id,
+    _pkCol: pkCol,
+    staffId: row.staff_code ?? row.staffId ?? '',
+    name: row.full_name ?? row.name ?? '',
+    role: row.designation ?? row.role ?? '',
+    specialization: row.specialization ?? '',
+    hospital: row.hospital_name ?? row.hospital ?? '',
+    phone: row.contact_number ?? row.phone ?? '',
+    onDuty
+  };
+}
+
+function mapStaffToDb(s) {
+  return {
+    staff_code: s.staffId,
+    full_name: s.name,
+    designation: s.role,
+    specialization: s.specialization,
+    hospital_name: s.hospital,
+    contact_number: s.phone,
+    duty_status: s.onDuty === false ? 'Off Duty' : 'On Duty'
+  };
+}
+
+function mapLabFromDb(row) {
+  const pkCol = Object.prototype.hasOwnProperty.call(row, 'lab_id') ? 'lab_id' : 'id';
+  return {
+    id: row.lab_id ?? row.id,
+    _pkCol: pkCol,
+    testId: row.test_code ?? row.testId ?? '',
+    patient: row.patient_ref ?? row.patient ?? '',
+    testName: row.test_name ?? row.testName ?? '',
+    status: row.status ?? 'Pending Sample'
+  };
+}
+
+function mapLabToDb(l) {
+  return {
+    test_code: l.testId,
+    patient_ref: l.patient,
+    test_name: l.testName,
+    status: l.status
+  };
+}
+
+function mapRxFromDb(row) {
+  const pkCol = Object.prototype.hasOwnProperty.call(row, 'rx_id') ? 'rx_id' : 'id';
+  return {
+    id: row.rx_id ?? row.id,
+    _pkCol: pkCol,
+    rxId: row.rx_code ?? row.rxId ?? '',
+    patient: row.patient_ref ?? row.patient ?? '',
+    medication: row.medication_dosage ?? row.medication ?? '',
+    status: row.status ?? 'Queued'
+  };
+}
+
+function mapRxToDb(r) {
+  return {
+    rx_code: r.rxId,
+    patient_ref: r.patient,
+    medication_dosage: r.medication,
+    status: r.status
+  };
+}
+
+function mapInventoryFromDb(row) {
+  const pkCol = Object.prototype.hasOwnProperty.call(row, 'item_id') ? 'item_id' : 'id';
+  return {
+    id: row.item_id ?? row.id,
+    _pkCol: pkCol,
+    code: row.item_code ?? row.code ?? '',
+    name: row.item_name ?? row.name ?? '',
+    category: row.category ?? 'Medicine',
+    qty: Number(row.quantity_in_stock ?? row.qty ?? 0),
+    reorderLevel: Number(row.reorder_threshold ?? row.reorderLevel ?? 20)
+  };
+}
+
+function mapInventoryToDb(i) {
+  return {
+    item_code: i.code,
+    item_name: i.name,
+    category: i.category,
+    quantity_in_stock: i.qty,
+    reorder_threshold: i.reorderLevel
+  };
+}
+
+function mapAnnouncementFromDb(row) {
+  const pkCol = Object.prototype.hasOwnProperty.call(row, 'notice_id') ? 'notice_id' : 'id';
+  const rawTs = row.created_at ?? row.timestamp;
+  return {
+    id: row.notice_id ?? row.id,
+    _pkCol: pkCol,
+    title: row.title ?? '',
+    body: row.body ?? '',
+    author: row.posted_by ?? row.author ?? 'Hospital Admin',
+    timestamp: rawTs ? new Date(rawTs).toLocaleString() : new Date().toLocaleString()
+  };
+}
+
+function mapAnnouncementToDb(a) {
+  return {
+    title: a.title,
+    body: a.body,
+    posted_by: a.author
+  };
+}
+
+const COLLECTION_MAPPERS = {
+  patients: { fromDb: mapPatientFromDb, toDb: mapPatientToDb },
+  staff: { fromDb: mapStaffFromDb, toDb: mapStaffToDb },
+  labOrders: { fromDb: mapLabFromDb, toDb: mapLabToDb },
+  prescriptions: { fromDb: mapRxFromDb, toDb: mapRxToDb },
+  inventory: { fromDb: mapInventoryFromDb, toDb: mapInventoryToDb },
+  announcements: { fromDb: mapAnnouncementFromDb, toDb: mapAnnouncementToDb }
+};
+
+function buildSessionUser(sbUser, fallback = {}) {
+  const meta = (sbUser && sbUser.user_metadata) || {};
+  return {
+    id: (sbUser && sbUser.id) || fallback.id || ('USR-' + Date.now()),
+    name: meta.name || fallback.name || (sbUser && sbUser.email ? sbUser.email.split('@')[0] : 'Staff Member'),
+    email: (sbUser && sbUser.email) || fallback.email || '',
+    role: meta.role || fallback.role || 'Hospital Admin',
+    hospital: meta.hospital || fallback.hospital || '',
+    verified: true
+  };
+}
+
+async function syncFromSupabase() {
+  if (!sb) {
+    isCloudSynced = false;
     return false;
   }
-}
-
-async function syncFromBackend() {
-  const online = await checkBackendHealth();
-  if (!online) return false;
 
   try {
-    const [patients, staff, labOrders, prescriptions, inventory, announcements] = await Promise.all([
-      apiRequest('/patients', { method: 'GET' }),
-      apiRequest('/staff_directory', { method: 'GET' }),
-      apiRequest('/lab_orders', { method: 'GET' }),
-      apiRequest('/prescriptions', { method: 'GET' }),
-      apiRequest('/inventory', { method: 'GET' }),
-      apiRequest('/announcements', { method: 'GET' })
+    const [patRes, staffRes, labRes, rxRes, invRes, annRes] = await Promise.all([
+      sb.from('patients').select('*'),
+      sb.from('staff_directory').select('*'),
+      sb.from('lab_orders').select('*'),
+      sb.from('prescriptions').select('*'),
+      sb.from('inventory').select('*'),
+      sb.from('announcements').select('*')
     ]);
 
+    const firstErr = patRes.error || staffRes.error || labRes.error || rxRes.error || invRes.error || annRes.error;
+    if (firstErr) {
+      console.warn('Supabase sync error:', firstErr.message);
+      isCloudSynced = false;
+      return false;
+    }
+
+    const sortDesc = (arr) => arr.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+
     appData = {
-      patients: Array.isArray(patients) ? patients : [],
-      staff: Array.isArray(staff) ? staff : [],
-      labOrders: Array.isArray(labOrders) ? labOrders : [],
-      prescriptions: Array.isArray(prescriptions) ? prescriptions : [],
-      inventory: Array.isArray(inventory) ? inventory : [],
-      announcements: Array.isArray(announcements) ? announcements : []
+      patients: sortDesc((patRes.data || []).map(mapPatientFromDb)),
+      staff: sortDesc((staffRes.data || []).map(mapStaffFromDb)),
+      labOrders: sortDesc((labRes.data || []).map(mapLabFromDb)),
+      prescriptions: sortDesc((rxRes.data || []).map(mapRxFromDb)),
+      inventory: sortDesc((invRes.data || []).map(mapInventoryFromDb)),
+      announcements: sortDesc((annRes.data || []).map(mapAnnouncementFromDb))
     };
+
     saveData();
+    isCloudSynced = true;
     return true;
   } catch (err) {
+    console.warn('Supabase unreachable — using localStorage cache:', err);
+    isCloudSynced = false;
     return false;
   }
 }
 
-/* ================= AUTHENTICATION & OTP ACCOUNT VERIFICATION ================= */
+/* ================= AUTHENTICATION & EMAILJS 6-DIGIT OTP ================= */
 function switchAuthTab(tab) {
   const loginForm = document.getElementById('login-form');
   const regForm = document.getElementById('register-form');
@@ -173,64 +346,22 @@ async function handleRegister(event) {
   const errBox = document.getElementById('register-error');
   errBox.classList.add('hidden');
 
-  let otpCode = null;
-  let usedBackend = false;
+  // Generate 6-digit OTP and hold registration data in memory until verified
+  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  pendingVerificationUser = {
+    name,
+    role,
+    hospital,
+    email,
+    password,
+    otpCode
+  };
 
-  try {
-    const res = await apiRequest('/register', {
-      method: 'POST',
-      body: JSON.stringify({ name, role, hospital, email, password })
-    });
-    otpCode = res.otpCode;
-    pendingVerificationUser = {
-      ...(res.user || {}),
-      name,
-      role,
-      hospital,
-      email,
-      otpCode,
-      verified: false,
-      viaBackend: true
-    };
-    usedBackend = true;
-  } catch (err) {
-    if (err.isApiError) {
-      errBox.textContent = err.message;
-      errBox.classList.remove('hidden');
-      return;
-    }
-  }
-
-  if (!usedBackend) {
-    const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
-    if (users.some(u => u.email === email && u.verified)) {
-      errBox.textContent = 'An active verified account already exists for this email. Please Sign In.';
-      errBox.classList.remove('hidden');
-      return;
-    }
-
-    otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const passwordHash = await hashPassword(password);
-
-    pendingVerificationUser = {
-      id: 'USR-' + Date.now(),
-      name,
-      role,
-      hospital,
-      email,
-      passwordHash,
-      otpCode,
-      verified: false,
-      viaBackend: false
-    };
-  }
-
-  // Attempt EmailJS delivery if configured in Settings; otherwise provide instant demo OTP
-  const emailCfg = JSON.parse(localStorage.getItem(STORAGE_KEYS.EMAIL_CFG));
+  const emailCfg = getEmailConfig();
   const demoOtpBox = document.getElementById('demo-otp-box');
-  document.getElementById('verify-instruction').textContent = `We generated a 6-digit verification code for ${email}.`;
+  document.getElementById('verify-instruction').textContent = `We sent a 6-digit verification code to ${email}.`;
 
-  if (emailCfg && emailCfg.publicKey && emailCfg.serviceId && emailCfg.templateId && window.emailjs) {
+  if (emailCfg.publicKey && emailCfg.serviceId && emailCfg.templateId && window.emailjs) {
     try {
       emailjs.init(emailCfg.publicKey);
       await emailjs.send(emailCfg.serviceId, emailCfg.templateId, {
@@ -241,12 +372,15 @@ async function handleRegister(event) {
       });
       demoOtpBox.textContent = 'Verification email dispatched via EmailJS. Check your inbox.';
     } catch (e) {
+      console.warn('EmailJS dispatch failed:', e);
       demoOtpBox.textContent = `EmailJS fallback — Your Verification Code: ${otpCode}`;
     }
   } else {
     demoOtpBox.textContent = `Demo Verification Code: ${otpCode}`;
   }
 
+  document.getElementById('otp-input').value = '';
+  document.getElementById('verify-error').classList.add('hidden');
   document.getElementById('register-form').classList.add('hidden');
   document.getElementById('verify-form').classList.remove('hidden');
 }
@@ -257,55 +391,81 @@ async function handleVerifyOTP(event) {
   const errBox = document.getElementById('verify-error');
   errBox.classList.add('hidden');
 
-  if (!pendingVerificationUser) {
-    errBox.textContent = 'No pending registration found. Please register again.';
-    errBox.classList.remove('hidden');
-    return;
-  }
-
-  if (pendingVerificationUser.viaBackend) {
-    try {
-      const res = await apiRequest('/verify-otp', {
-        method: 'POST',
-        body: JSON.stringify({ email: pendingVerificationUser.email, otp: entered })
-      });
-      const verifiedUser = res.user || { ...pendingVerificationUser, verified: true };
-      delete verifiedUser.otpCode;
-      delete verifiedUser.viaBackend;
-      localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(verifiedUser));
-      pendingVerificationUser = null;
-      await initAuthenticatedApp();
-      showStatusBanner('Account verified in MySQL and activated successfully!', false);
-      return;
-    } catch (err) {
-      if (err.isApiError) {
-        errBox.textContent = err.message;
-        errBox.classList.remove('hidden');
-        return;
-      }
-      // Fall through to local verification if backend went offline mid-flow
-    }
-  }
-
-  if (entered !== pendingVerificationUser.otpCode) {
+  if (!pendingVerificationUser || entered !== pendingVerificationUser.otpCode) {
     errBox.textContent = 'Invalid 6-digit code. Please check the code and try again.';
     errBox.classList.remove('hidden');
     return;
   }
 
-  pendingVerificationUser.verified = true;
-  delete pendingVerificationUser.otpCode;
-  delete pendingVerificationUser.viaBackend;
+  const { name, role, hospital, email, password } = pendingVerificationUser;
 
+  if (sb) {
+    try {
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { name, role, hospital }
+        }
+      });
+
+      if (error) {
+        errBox.textContent = error.message || 'Unable to register account in Supabase.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        errBox.textContent = 'An account already exists for this email. Please Sign In.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      let activeUser = data && data.user;
+      if (data && !data.session) {
+        // Attempt immediate sign-in in case Supabase created user without auto-session
+        const signInRes = await sb.auth.signInWithPassword({ email, password });
+        if (signInRes.error) {
+          errBox.textContent = signInRes.error.message.includes('Email not confirmed')
+            ? 'Account created, but Supabase Email Confirmation is enabled. Confirm via email link or disable "Confirm email" in Supabase Auth settings, then Sign In.'
+            : signInRes.error.message;
+          errBox.classList.remove('hidden');
+          return;
+        }
+        activeUser = signInRes.data.user;
+      }
+
+      const sessionUser = buildSessionUser(activeUser, { name, role, hospital, email });
+      localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionUser));
+      pendingVerificationUser = null;
+      await initAuthenticatedApp();
+      showStatusBanner('Account verified via EmailJS and registered in Supabase!', false);
+      return;
+    } catch (err) {
+      console.warn('Supabase signUp unreachable, falling back to localStorage:', err);
+    }
+  }
+
+  // Offline localStorage fallback
+  const passwordHash = await hashPassword(password);
+  const localUser = {
+    id: 'USR-' + Date.now(),
+    name,
+    role,
+    hospital,
+    email,
+    passwordHash,
+    verified: true
+  };
   let users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
-  users = users.filter(u => u.email !== pendingVerificationUser.email);
-  users.push(pendingVerificationUser);
+  users = users.filter(u => u.email !== email);
+  users.push(localUser);
   localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-  localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(pendingVerificationUser));
+  localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(localUser));
 
   pendingVerificationUser = null;
   await initAuthenticatedApp();
-  showStatusBanner('Account verified and activated successfully!', false);
+  showStatusBanner('Account verified and saved locally (offline mode).', false);
 }
 
 function cancelVerification() {
@@ -320,21 +480,22 @@ async function handleLogin(event) {
   const errBox = document.getElementById('login-error');
   errBox.classList.add('hidden');
 
-  try {
-    const res = await apiRequest('/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password })
-    });
-    const matched = res.user;
-    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(matched));
-    await initAuthenticatedApp();
-    showStatusBanner(`Signed in as ${matched.name} (${matched.role})`, false);
-    return;
-  } catch (err) {
-    if (err.isApiError) {
-      errBox.textContent = err.message;
-      errBox.classList.remove('hidden');
+  if (sb) {
+    try {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        errBox.textContent = error.message || 'Incorrect email or password.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const sessionUser = buildSessionUser(data.user, { email });
+      localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionUser));
+      await initAuthenticatedApp();
+      showStatusBanner(`Signed in as ${sessionUser.name} (${sessionUser.role})`, false);
       return;
+    } catch (err) {
+      console.warn('Supabase login unreachable, falling back to localStorage:', err);
     }
   }
 
@@ -360,7 +521,14 @@ async function handleLogin(event) {
   showStatusBanner(`Signed in as ${matched.name} (${matched.role})`, false);
 }
 
-function handleLogout() {
+async function handleLogout() {
+  if (sb) {
+    try {
+      await sb.auth.signOut();
+    } catch (err) {
+      console.warn('Supabase signOut error:', err);
+    }
+  }
   localStorage.removeItem(STORAGE_KEYS.SESSION);
   document.getElementById('app-shell').classList.add('hidden');
   document.getElementById('status-bar').classList.add('hidden');
@@ -423,21 +591,19 @@ async function initAuthenticatedApp() {
   document.getElementById('p-hospital').value = session.hospital;
   document.getElementById('s-hospital').value = session.hospital;
 
-  const emailCfg = JSON.parse(localStorage.getItem(STORAGE_KEYS.EMAIL_CFG));
-  if (emailCfg) {
-    document.getElementById('ejs-public-key').value = emailCfg.publicKey || '';
-    document.getElementById('ejs-service-id').value = emailCfg.serviceId || '';
-    document.getElementById('ejs-template-id').value = emailCfg.templateId || '';
-  }
+  const emailCfg = getEmailConfig();
+  document.getElementById('ejs-public-key').value = emailCfg.publicKey || '';
+  document.getElementById('ejs-service-id').value = emailCfg.serviceId || '';
+  document.getElementById('ejs-template-id').value = emailCfg.templateId || '';
 
   applyRoleConstraints(session);
 
-  const synced = await syncFromBackend();
+  const synced = await syncFromSupabase();
   renderAll();
   showStatusBanner(
     synced
-      ? 'Connected to XAMPP MySQL via Java API (localhost:8081).'
-      : 'Offline mode active — data saved locally in browser storage.',
+      ? 'Synced with Supabase Cloud Database.'
+      : 'Offline mode active — showing locally cached records.',
     false
   );
 }
@@ -508,7 +674,7 @@ function showStatusBanner(message, allowUndo = false) {
 
   msgEl.textContent = message;
   const now = new Date();
-  const modeLabel = isBackendOnline ? 'MySQL Sync' : 'Local Mode';
+  const modeLabel = isCloudSynced ? 'Supabase Cloud' : 'Local Cache';
   timeEl.textContent = `${modeLabel} • Refreshed at ${now.toLocaleDateString()} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
   if (allowUndo && (lastDeletedSnapshot || lastDeletedRecord)) {
@@ -522,25 +688,28 @@ function showStatusBanner(message, allowUndo = false) {
 async function undoLastAction() {
   if (!lastDeletedSnapshot && !lastDeletedRecord) return;
 
-  if (lastDeletedRecord) {
-    const { collection, endpoint, item } = lastDeletedRecord;
+  if (sb && lastDeletedRecord) {
+    const { collection, table, item } = lastDeletedRecord;
+    const mapper = COLLECTION_MAPPERS[collection];
     try {
-      const restored = await apiRequest(`/${endpoint}`, {
-        method: 'POST',
-        body: JSON.stringify(item)
-      });
-      appData[collection].unshift(restored);
+      const { data, error } = await sb
+        .from(table)
+        .insert(mapper.toDb(item))
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Undo failed: ${error.message}`, false);
+        return;
+      }
+      appData[collection].unshift(mapper.fromDb(data));
       lastDeletedRecord = null;
       lastDeletedSnapshot = null;
       saveData();
       renderAll();
-      showStatusBanner('Previous record restored to MySQL via Undo.', false);
+      showStatusBanner('Previous record restored to Supabase via Undo.', false);
       return;
     } catch (err) {
-      if (err.isApiError) {
-        showStatusBanner(`Undo failed: ${err.message}`, false);
-        return;
-      }
+      console.warn('Supabase Undo fallback to local:', err);
     }
   }
 
@@ -554,11 +723,13 @@ async function undoLastAction() {
   }
 }
 
-/* ================= CRUD OPERATIONS (MYSQL API + LOCAL FALLBACK) ================= */
+/* ================= CRUD OPERATIONS (SUPABASE CLOUD + LOCAL FALLBACK) ================= */
 async function savePatient(event) {
   event.preventDefault();
   const form = event.target;
-  const payload = {
+  const mrNumber = nextUniqueCode(appData.patients, 'mrNumber', 'MR-', 1001);
+  const draft = {
+    mrNumber,
     name: document.getElementById('p-name').value.trim(),
     cnic: document.getElementById('p-cnic').value.trim(),
     age: Number(document.getElementById('p-age').value),
@@ -573,21 +744,26 @@ async function savePatient(event) {
   };
 
   let newPatient = null;
-  try {
-    newPatient = await apiRequest('/patients', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error saving patient: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('patients')
+        .insert(mapPatientToDb(draft))
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error saving patient: ${error.message}`, false);
+        return;
+      }
+      newPatient = mapPatientFromDb(data);
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase savePatient offline fallback:', err);
     }
-    newPatient = {
-      id: Date.now(),
-      mrNumber: 'MR-' + String(appData.patients.length + 1001),
-      ...payload
-    };
+  }
+
+  if (!newPatient) {
+    newPatient = { id: Date.now(), ...draft };
   }
 
   appData.patients.unshift(newPatient);
@@ -606,17 +782,26 @@ async function togglePatientStatus(id) {
   if (!p) return;
   const nextStatus = p.status === 'Active' ? 'Discharged' : 'Active';
 
-  try {
-    const updated = await apiRequest(`/patients/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status: nextStatus })
-    });
-    Object.assign(p, updated);
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error updating patient: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const pkCol = p._pkCol || 'patient_id';
+      const { data, error } = await sb
+        .from('patients')
+        .update({ status: nextStatus })
+        .eq(pkCol, id)
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error updating patient: ${error.message}`, false);
+        return;
+      }
+      Object.assign(p, mapPatientFromDb(data));
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase togglePatientStatus offline fallback:', err);
+      p.status = nextStatus;
     }
+  } else {
     p.status = nextStatus;
   }
 
@@ -628,21 +813,27 @@ async function togglePatientStatus(id) {
 async function deleteRecord(collection, id, label) {
   const snapshotBefore = JSON.stringify(appData);
   const removedItem = appData[collection].find(item => item.id === id);
-  const endpoint = COLLECTION_ENDPOINTS[collection];
+  const meta = COLLECTION_TABLES[collection];
 
-  if (endpoint) {
+  if (sb && meta) {
     try {
-      await apiRequest(`/${endpoint}/${id}`, { method: 'DELETE' });
-    } catch (err) {
-      if (err.isApiError && err.status !== 404) {
-        showStatusBanner(`Error removing ${label}: ${err.message}`, false);
+      const pkCol = (removedItem && removedItem._pkCol) || meta.pk;
+      const { error } = await sb
+        .from(meta.table)
+        .delete()
+        .eq(pkCol, id);
+      if (error) {
+        showStatusBanner(`Supabase error removing ${label}: ${error.message}`, false);
         return;
       }
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase deleteRecord offline fallback:', err);
     }
   }
 
   lastDeletedSnapshot = snapshotBefore;
-  lastDeletedRecord = removedItem && endpoint ? { collection, endpoint, item: removedItem } : null;
+  lastDeletedRecord = removedItem && meta ? { collection, table: meta.table, item: removedItem } : null;
   appData[collection] = appData[collection].filter(item => item.id !== id);
   saveData();
   renderAll();
@@ -652,7 +843,9 @@ async function deleteRecord(collection, id, label) {
 async function saveStaff(event) {
   event.preventDefault();
   const form = event.target;
-  const payload = {
+  const staffId = nextUniqueCode(appData.staff, 'staffId', 'STF-', 101);
+  const draft = {
+    staffId,
     name: document.getElementById('s-name').value.trim(),
     role: document.getElementById('s-role').value,
     specialization: document.getElementById('s-spec').value,
@@ -662,21 +855,26 @@ async function saveStaff(event) {
   };
 
   let staffMember = null;
-  try {
-    staffMember = await apiRequest('/staff_directory', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error adding staff: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('staff_directory')
+        .insert(mapStaffToDb(draft))
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error adding staff: ${error.message}`, false);
+        return;
+      }
+      staffMember = mapStaffFromDb(data);
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase saveStaff offline fallback:', err);
     }
-    staffMember = {
-      id: Date.now(),
-      staffId: 'STF-' + String(appData.staff.length + 101),
-      ...payload
-    };
+  }
+
+  if (!staffMember) {
+    staffMember = { id: Date.now(), ...draft };
   }
 
   appData.staff.unshift(staffMember);
@@ -692,28 +890,35 @@ async function saveStaff(event) {
 async function saveLabOrder(event) {
   event.preventDefault();
   const form = event.target;
-  const payload = {
+  const testId = nextUniqueCode(appData.labOrders, 'testId', 'LAB-', 501);
+  const draft = {
+    testId,
     patient: document.getElementById('l-patient').value.trim(),
     testName: document.getElementById('l-test').value.trim(),
     status: 'Pending Sample'
   };
 
   let order = null;
-  try {
-    order = await apiRequest('/lab_orders', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error creating lab order: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('lab_orders')
+        .insert(mapLabToDb(draft))
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error creating lab order: ${error.message}`, false);
+        return;
+      }
+      order = mapLabFromDb(data);
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase saveLabOrder offline fallback:', err);
     }
-    order = {
-      id: Date.now(),
-      testId: 'LAB-' + String(appData.labOrders.length + 501),
-      ...payload
-    };
+  }
+
+  if (!order) {
+    order = { id: Date.now(), ...draft };
   }
 
   appData.labOrders.unshift(order);
@@ -729,17 +934,26 @@ async function advanceLabStatus(id) {
   if (!item) return;
   const nextStatus = item.status === 'Pending Sample' ? 'Result Ready' : 'Pending Sample';
 
-  try {
-    const updated = await apiRequest(`/lab_orders/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status: nextStatus })
-    });
-    Object.assign(item, updated);
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error updating lab order: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const pkCol = item._pkCol || 'lab_id';
+      const { data, error } = await sb
+        .from('lab_orders')
+        .update({ status: nextStatus })
+        .eq(pkCol, id)
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error updating lab order: ${error.message}`, false);
+        return;
+      }
+      Object.assign(item, mapLabFromDb(data));
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase advanceLabStatus offline fallback:', err);
+      item.status = nextStatus;
     }
+  } else {
     item.status = nextStatus;
   }
 
@@ -751,28 +965,35 @@ async function advanceLabStatus(id) {
 async function savePrescription(event) {
   event.preventDefault();
   const form = event.target;
-  const payload = {
+  const rxId = nextUniqueCode(appData.prescriptions, 'rxId', 'RX-', 301);
+  const draft = {
+    rxId,
     patient: document.getElementById('rx-patient').value.trim(),
     medication: document.getElementById('rx-med').value.trim(),
     status: 'Queued'
   };
 
   let rx = null;
-  try {
-    rx = await apiRequest('/prescriptions', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error issuing prescription: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('prescriptions')
+        .insert(mapRxToDb(draft))
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error issuing prescription: ${error.message}`, false);
+        return;
+      }
+      rx = mapRxFromDb(data);
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase savePrescription offline fallback:', err);
     }
-    rx = {
-      id: Date.now(),
-      rxId: 'RX-' + String(appData.prescriptions.length + 301),
-      ...payload
-    };
+  }
+
+  if (!rx) {
+    rx = { id: Date.now(), ...draft };
   }
 
   appData.prescriptions.unshift(rx);
@@ -788,17 +1009,26 @@ async function dispensePrescription(id) {
   if (!item) return;
   const nextStatus = item.status === 'Queued' ? 'Dispensed' : 'Queued';
 
-  try {
-    const updated = await apiRequest(`/prescriptions/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status: nextStatus })
-    });
-    Object.assign(item, updated);
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error updating prescription: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const pkCol = item._pkCol || 'rx_id';
+      const { data, error } = await sb
+        .from('prescriptions')
+        .update({ status: nextStatus })
+        .eq(pkCol, id)
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error updating prescription: ${error.message}`, false);
+        return;
+      }
+      Object.assign(item, mapRxFromDb(data));
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase dispensePrescription offline fallback:', err);
+      item.status = nextStatus;
     }
+  } else {
     item.status = nextStatus;
   }
 
@@ -810,7 +1040,9 @@ async function dispensePrescription(id) {
 async function saveInventory(event) {
   event.preventDefault();
   const form = event.target;
-  const payload = {
+  const code = nextUniqueCode(appData.inventory, 'code', 'INV-', 201);
+  const draft = {
+    code,
     name: document.getElementById('i-name').value.trim(),
     category: document.getElementById('i-cat').value,
     qty: Number(document.getElementById('i-qty').value),
@@ -818,21 +1050,26 @@ async function saveInventory(event) {
   };
 
   let item = null;
-  try {
-    item = await apiRequest('/inventory', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error adding inventory: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('inventory')
+        .insert(mapInventoryToDb(draft))
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error adding inventory: ${error.message}`, false);
+        return;
+      }
+      item = mapInventoryFromDb(data);
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase saveInventory offline fallback:', err);
     }
-    item = {
-      id: Date.now(),
-      code: 'INV-' + String(appData.inventory.length + 201),
-      ...payload
-    };
+  }
+
+  if (!item) {
+    item = { id: Date.now(), ...draft };
   }
 
   appData.inventory.unshift(item);
@@ -848,17 +1085,26 @@ async function adjustStock(id, delta) {
   if (!item) return;
   const nextQty = Math.max(0, item.qty + delta);
 
-  try {
-    const updated = await apiRequest(`/inventory/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ qty: nextQty })
-    });
-    Object.assign(item, updated);
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error updating stock: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const pkCol = item._pkCol || 'item_id';
+      const { data, error } = await sb
+        .from('inventory')
+        .update({ quantity_in_stock: nextQty })
+        .eq(pkCol, id)
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error updating stock: ${error.message}`, false);
+        return;
+      }
+      Object.assign(item, mapInventoryFromDb(data));
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase adjustStock offline fallback:', err);
+      item.qty = nextQty;
     }
+  } else {
     item.qty = nextQty;
   }
 
@@ -871,26 +1117,35 @@ async function saveAnnouncement(event) {
   event.preventDefault();
   const form = event.target;
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
-  const payload = {
+  const draft = {
     title: document.getElementById('a-title').value.trim(),
     body: document.getElementById('a-body').value.trim(),
     author: session ? `${session.name} (${session.role})` : 'Hospital Admin'
   };
 
   let notice = null;
-  try {
-    notice = await apiRequest('/announcements', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  } catch (err) {
-    if (err.isApiError) {
-      showStatusBanner(`Error posting announcement: ${err.message}`, false);
-      return;
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('announcements')
+        .insert(mapAnnouncementToDb(draft))
+        .select()
+        .single();
+      if (error) {
+        showStatusBanner(`Supabase error posting announcement: ${error.message}`, false);
+        return;
+      }
+      notice = mapAnnouncementFromDb(data);
+      isCloudSynced = true;
+    } catch (err) {
+      console.warn('Supabase saveAnnouncement offline fallback:', err);
     }
+  }
+
+  if (!notice) {
     notice = {
       id: Date.now(),
-      ...payload,
+      ...draft,
       timestamp: new Date().toLocaleString()
     };
   }
@@ -1303,23 +1558,16 @@ function importAllJSON(event) {
           announcements: parsed.announcements || []
         };
 
-        if (await checkBackendHealth()) {
-          const syncList = [
-            ['patients', appData.patients],
-            ['staff_directory', appData.staff],
-            ['lab_orders', appData.labOrders],
-            ['prescriptions', appData.prescriptions],
-            ['inventory', appData.inventory],
-            ['announcements', appData.announcements]
-          ];
-          for (const [endpoint, items] of syncList) {
-            for (const item of items) {
+        if (sb) {
+          for (const [collection, meta] of Object.entries(COLLECTION_TABLES)) {
+            const mapper = COLLECTION_MAPPERS[collection];
+            for (const item of appData[collection]) {
               try {
-                await apiRequest(`/${endpoint}`, { method: 'POST', body: JSON.stringify(item) });
+                await sb.from(meta.table).insert(mapper.toDb(item));
               } catch (_) {}
             }
           }
-          await syncFromBackend();
+          await syncFromSupabase();
         }
 
         saveData();
@@ -1349,7 +1597,25 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (localStorage.getItem(STORAGE_KEYS.THEME) === 'dark') {
     document.body.classList.add('dark-mode');
   }
-  await checkBackendHealth();
+
+  if (sb) {
+    try {
+      const { data, error } = await sb.auth.getSession();
+      if (!error && data && data.session && data.session.user) {
+        const sessionUser = buildSessionUser(data.session.user);
+        localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionUser));
+        await initAuthenticatedApp();
+        return;
+      }
+      if (!error && data && !data.session) {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        return;
+      }
+    } catch (err) {
+      console.warn('Supabase getSession unreachable — checking local session:', err);
+    }
+  }
+
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (session && session.verified) {
     await initAuthenticatedApp();
