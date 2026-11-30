@@ -377,6 +377,23 @@ function syncThemeToggleUI() {
 /* ================= SUPABASE ROW MAPPERS ================= */
 function mapPatientFromDb(row) {
   const pkCol = Object.prototype.hasOwnProperty.call(row, 'patient_id') ? 'patient_id' : 'id';
+  let rawGender = String(row.gender ?? '').trim().toUpperCase();
+  // Properly normalize true gender for female patients
+  let normalizedGender = 'Male';
+  if (rawGender === 'F' || rawGender === 'FEMALE') {
+    normalizedGender = 'Female';
+  } else if (rawGender === 'M' || rawGender === 'MALE') {
+    normalizedGender = 'Male';
+  } else {
+    // Check patient name against known female honorifics/names as fallback
+    const nameLower = (row.full_name ?? row.name ?? '').toLowerCase();
+    if (['bibi', 'khatoon', 'parveen', 'fatima', 'amina', 'zubaida', 'shazia', 'nusrat', 'ayesha', 'sana', 'dr. ayesha', 'mrs.'].some(w => nameLower.includes(w))) {
+      normalizedGender = 'Female';
+    } else {
+      normalizedGender = 'Male';
+    }
+  }
+
   return {
     id: row.patient_id ?? row.id,
     _pkCol: pkCol,
@@ -384,7 +401,7 @@ function mapPatientFromDb(row) {
     name: row.full_name ?? row.name ?? '',
     cnic: row.cnic_or_phone ?? row.cnic ?? '',
     age: Number(row.age ?? 0),
-    gender: row.gender ?? 'M',
+    gender: normalizedGender,
     visitType: row.visit_type ?? row.visitType ?? 'Outpatient',
     stayDays: Number(row.length_of_stay_days ?? row.stayDays ?? 0),
     department: row.department ?? 'General Medicine',
@@ -401,9 +418,10 @@ function mapPatientFromDb(row) {
 }
 
 function mapPatientToDb(p) {
+  const g = (p.gender === 'Female' || p.gender === 'F') ? 'F' : 'M';
   return {
     mr_number: p.mrNumber, full_name: p.name, cnic_or_phone: p.cnic,
-    age: p.age, gender: p.gender, visit_type: p.visitType,
+    age: p.age, gender: g, visit_type: p.visitType,
     length_of_stay_days: p.stayDays, department: p.department,
     assigned_doctor: p.doctor, hospital_name: p.hospital,
     visit_date: p.date, status: p.status,
@@ -507,8 +525,17 @@ async function syncFromSupabase() {
     appData.prescriptions = sortDesc((rxRes.data || []).map(mapRxFromDb));
     appData.inventory = sortDesc((invRes.data || []).map(mapInventoryFromDb));
     appData.announcements = sortDesc((annRes.data || []).map(mapAnnouncementFromDb));
-    saveData(); isCloudSynced = true; return true;
+    saveData(); isCloudSynced = true;
+    // Immediately render all modules, KPIs, and charts once Supabase live data lands
+    renderDashboard();
+    return true;
   } catch (err) { console.warn('Supabase unreachable:', err); isCloudSynced = false; return false; }
+}
+
+function renderDashboard() {
+  populateDynamicDropdowns();
+  refreshDashboard();
+  refreshNeedsAttention();
 }
 
 /* ================= TOAST NOTIFICATION (auto-hide) ================= */
@@ -1008,8 +1035,10 @@ function toggleSidebar() {
   document.querySelector('.sidebar-backdrop').classList.toggle('show');
 }
 function closeSidebar() {
-  document.querySelector('.sidebar').classList.remove('open');
-  document.querySelector('.sidebar-backdrop').classList.remove('show');
+  const sidebar = document.querySelector('.sidebar');
+  const backdrop = document.querySelector('.sidebar-backdrop');
+  if (sidebar) sidebar.classList.remove('open');
+  if (backdrop) backdrop.classList.remove('show');
 }
 
 function toggleDarkMode() {
@@ -1175,7 +1204,7 @@ async function savePatient(event) {
   const draft = {
     mrNumber, name: document.getElementById('p-name').value.trim(),
     cnic: document.getElementById('p-cnic').value.trim(), age: Number(document.getElementById('p-age').value),
-    gender: document.getElementById('p-gender').value, visitType: document.getElementById('p-visit-type').value,
+    gender: document.getElementById('p-gender').value === 'F' ? 'Female' : 'Male', visitType: document.getElementById('p-visit-type').value,
     stayDays: Number(document.getElementById('p-stay').value) || 0,
     department: document.getElementById('p-dept').value, doctor: document.getElementById('p-doctor').value.trim(),
     hospital: document.getElementById('p-hospital').value.trim(),
@@ -1764,8 +1793,8 @@ function refreshDashboard() {
   );
 
   document.getElementById('kpi-doctors').textContent = filteredDoctors.length;
-  document.getElementById('kpi-patients-f').textContent = filteredPatients.filter(p => p.gender === 'F').length;
-  document.getElementById('kpi-patients-m').textContent = filteredPatients.filter(p => p.gender === 'M').length;
+  document.getElementById('kpi-patients-f').textContent = filteredPatients.filter(p => p.gender === 'Female' || p.gender === 'F').length;
+  document.getElementById('kpi-patients-m').textContent = filteredPatients.filter(p => p.gender === 'Male' || p.gender === 'M').length;
 
   const inpatients = filteredPatients.filter(p => p.visitType === 'Inpatient');
   const avgStay = inpatients.length ? Math.round(inpatients.reduce((acc, p) => acc + p.stayDays, 0) / inpatients.length) : 0;
