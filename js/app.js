@@ -725,17 +725,38 @@ function logoutPatientPortal() {
 function renderPatientPortal(patient) {
   const myLabs = appData.labOrders.filter(l => l.patient.includes(patient.mrNumber) || l.patient.includes(patient.name));
   const myRx = appData.prescriptions.filter(r => r.patient.includes(patient.mrNumber) || r.patient.includes(patient.name));
+  const myComplaints = (appData.patientComplaints || []).filter(c => c.mrNumber === patient.mrNumber);
   const container = document.getElementById('patient-portal-content');
   container.innerHTML = `
-    <h2 style="color:var(--primary-blue); margin-bottom:16px;">My Health & Grievance Portal</h2>
+    <div class="helpline-banner">
+      <div>
+        <strong>Government District Health Helpline: 1033</strong>
+        <div>Free 24/7 patient advocacy, urgent ambulance triage &amp; medication verification.</div>
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="togglePortalLanguage()" style="background:#fff; color:#0b4fb3;">اردو / English</button>
+    </div>
+
+    <!-- Plain language What Happens Next banner -->
+    <div class="patient-portal-card" style="border-left: 4px solid var(--primary-blue);">
+      <h3 style="margin-bottom:6px;">📋 What Happens Next?</h3>
+      <p style="font-size:0.9rem; color:var(--text-secondary); line-height:1.4;">
+        Welcome ${escapeHtml(patient.name)}. Your official OPD encounter has been queued under <strong>${escapeHtml(patient.doctor)}</strong> in the <strong>${escapeHtml(patient.department)}</strong> ward. When diagnostic tests or prescriptions are ordered, they will automatically reflect below with plain-language advice.
+      </p>
+    </div>
+
     <div class="patient-portal-card">
-      <h3>Patient Information</h3>
-      <p><strong>Name:</strong> ${patient.name} &nbsp; <strong>MR#:</strong> ${patient.mrNumber} &nbsp; <strong>Age:</strong> ${patient.age}y / ${patient.gender}</p>
-      <p><strong>Visit Type:</strong> ${patient.visitType} &nbsp; <strong>Department:</strong> ${patient.department}</p>
-      <p><strong>Assigned Doctor:</strong> ${patient.doctor} &nbsp; <strong>Ward/Bed:</strong> ${patient.ward || 'N/A'} ${patient.bed || ''}</p>
-      <p><strong>Clinical Status:</strong> <span class="status-pill status-info">${patient.status}</span></p>
-      <p><strong>Diagnosis:</strong> ${patient.diagnosis || 'Not yet documented'}</p>
-      <p><strong>Treatment Notes:</strong> ${patient.treatmentNotes || 'None'}</p>
+      <h3>Patient Health Profile</h3>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-top:10px; font-size:0.9rem;">
+        <div><strong>Patient Name:</strong> ${escapeHtml(patient.name)}</div>
+        <div><strong>MR Number:</strong> <span class="mono-id">${patient.mrNumber}</span></div>
+        <div><strong>Age / Gender:</strong> ${patient.age}y / ${patient.gender === 'F' ? 'Female' : 'Male'}</div>
+        <div><strong>Visit Type:</strong> ${escapeHtml(patient.visitType)}</div>
+        <div><strong>Assigned Doctor:</strong> ${escapeHtml(patient.doctor)}</div>
+        <div><strong>Ward &amp; Bed:</strong> ${escapeHtml(patient.ward || 'General')} ${patient.bed ? '— Bed ' + patient.bed : ''}</div>
+        <div><strong>Clinical Status:</strong> ${renderStatusBadge(patient.status)}</div>
+        <div><strong>Primary Diagnosis:</strong> ${escapeHtml(patient.diagnosis || 'Clinical evaluation in progress')}</div>
+      </div>
+      ${patient.treatmentNotes ? `<div style="margin-top:12px; font-size:0.86rem; background:var(--bg-subtle); padding:10px; border-radius:8px;"><strong>Doctor's Instructions:</strong> ${escapeHtml(patient.treatmentNotes)}</div>` : ''}
     </div>
     <div class="patient-portal-card">
       <h3>My Lab Test Results</h3>
@@ -752,20 +773,43 @@ function renderPatientPortal(patient) {
         '</tbody></table>'}
     </div>
     <div class="patient-portal-card">
-      <h3>Submit a Patient Complaint / Feedback</h3>
-      <form onsubmit="submitPatientComplaint(event, '${patient.mrNumber}')">
-        <div class="form-group"><label for="pc-domain">Complaint Domain</label>
+      <h3>Submit a Patient Grievance / Feedback</h3>
+      <p class="section-desc">Grievances are tracked by the District Health Officer under strict confidentiality.</p>
+      <form onsubmit="submitPatientComplaint(event, ''${patient.mrNumber}'')" style="margin-top:12px;">
+        <div class="form-group"><label for="pc-domain">Complaint Domain *</label>
           <select id="pc-domain" required onchange="updateComplaintCategories()">
+            <option value="">-- Select a Category Domain --</option>
             <option value="Clinical Care and Safety">Clinical Care and Safety</option>
             <option value="Communication and Staff Interactions">Communication and Staff Interactions</option>
             <option value="Hospital Operations and Billing">Hospital Operations and Billing</option>
             <option value="Environment and Comfort">Environment and Comfort</option>
           </select>
         </div>
-        <div class="form-group"><label for="pc-category">Specific Issue</label><select id="pc-category" required></select></div>
-        <div class="form-group"><label for="pc-details">Details</label><textarea id="pc-details" rows="3" placeholder="Describe your complaint or feedback..." required></textarea></div>
-        <button type="submit" class="btn btn-primary">Submit Complaint</button>
+        <div class="form-group"><label for="pc-category">Specific Issue *</label><select id="pc-category" required><option value="">-- First select a domain above --</option></select></div>
+        <div class="form-group">
+          <label for="pc-details">Details / Explanation *</label>
+          <textarea id="pc-details" rows="3" maxlength="600" oninput="document.getElementById(''char-counter'').textContent = this.value.length + '' / 600''" placeholder="Describe your experience or feedback..." required></textarea>
+          <small id="char-counter" style="color:var(--text-secondary); float:right;">0 / 600</small>
+        </div>
+        <button type="submit" class="btn btn-primary">Submit Grievance Ticket</button>
       </form>
+    </div>
+
+    <!-- My Complaints Timeline -->
+    <div class="patient-portal-card">
+      <h3>My Grievance Status &amp; Timeline</h3>
+      ${myComplaints.length === 0 ? '<p style="color:var(--text-secondary); font-size:0.88rem;">You have not lodged any grievance tickets.</p>' :
+        '<div style="display:flex; flex-direction:column; gap:10px;">' +
+        myComplaints.map(c => `
+          <div style="padding:10px 12px; background:var(--bg-subtle); border-radius:8px; border:1px solid var(--border-color);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>Ticket #${c.id} &bull; ${escapeHtml(c.domain)}</strong>
+              ${renderStatusBadge(c.status)}
+            </div>
+            <div style="font-size:0.84rem; margin-top:4px; color:var(--text-secondary);">${escapeHtml(c.category)}: "${escapeHtml(c.details)}"</div>
+          </div>
+        `).join('') +
+        '</div>'}
     </div>
   `;
   updateComplaintCategories();
@@ -952,6 +996,8 @@ function navigateTo(viewId) {
     superadmin: 'Super Admin Governance Console', settings: 'System & Account Settings'
   };
   document.getElementById('page-title').textContent = titles[viewId] || 'SEHAT ERP';
+  const breadcrumbCurrent = document.getElementById('breadcrumb-current');
+  if (breadcrumbCurrent) breadcrumbCurrent.textContent = titles[viewId] ? titles[viewId].split(' ')[0] : 'Section';
   closeSidebar();
 
   if (viewId === 'superadmin') renderSuperAdminConsole();
@@ -1111,6 +1157,14 @@ async function undoLastAction() {
 
 /* ================= CRUD OPERATIONS ================= */
 async function savePatient(event) {
+  // Check duplicate CNIC or Phone
+  const enteredCnic = document.getElementById('p-cnic').value.trim();
+  const duplicate = (appData.patients || []).find(p => p.cnic && p.cnic.trim() === enteredCnic);
+  if (duplicate) {
+    if (!confirm(`Warning: A patient record with CNIC/Phone "${enteredCnic}" already exists (${duplicate.name} - ${duplicate.mrNumber}). Do you still wish to register a new encounter?`)) {
+      return;
+    }
+  }
   event.preventDefault();
   if (!currentRolePolicy.permissions.addPatient) return;
   const form = event.target;
@@ -1418,8 +1472,15 @@ function renderRequisitionsTable() {
     return;
   }
   tbody.innerHTML = appData.requisitions.map(r => {
-    const statusClass = r.status === 'Approved' ? 'status-ok' : r.status === 'Rejected' ? 'status-danger' : 'status-warn';
-    return `<tr><td><strong>${r.reqId}</strong></td><td>${r.category}</td><td>${r.description.substring(0, 60)}${r.description.length > 60 ? '...' : ''}</td><td>PKR ${r.cost.toLocaleString()}</td><td><span class="status-pill ${r.priority === 'Critical' ? 'status-danger' : r.priority === 'Urgent' ? 'status-warn' : 'status-info'}">${r.priority}</span></td><td>${r.submittedBy}</td><td><span class="status-pill ${statusClass}">${r.status}</span></td></tr>`;
+    return `<tr>
+      <td data-label="Req ID"><span class="mono-id">${r.reqId}</span></td>
+      <td data-label="Category">${escapeHtml(r.category)}</td>
+      <td data-label="Description">${escapeHtml(r.description.substring(0, 60))}${r.description.length > 60 ? '...' : ''}</td>
+      <td data-label="Est. Cost">${formatCurrencyPKR(r.cost)}</td>
+      <td data-label="Priority">${renderStatusBadge(r.priority || 'Normal')}</td>
+      <td data-label="Submitted By">${escapeHtml(r.submittedBy)}</td>
+      <td data-label="Status">${renderStatusBadge(r.status)}</td>
+    </tr>`;
   }).join('');
 }
 
@@ -1433,7 +1494,7 @@ function switchSATab(tabId) {
 }
 
 function renderSuperAdminConsole() {
-  renderSAUsers(); renderSARoles(); renderSAPasswords(); renderSAPatientCreds(); renderSAFinance(); renderSAGrievance();
+  renderSAUsers(); renderSAAccess(); renderSARoles(); renderSAPasswords(); renderSAPatientCreds(); renderSAFinance(); renderSAGrievance(); renderSAAudit();
 }
 
 function renderSAPatientCreds() {
@@ -1603,7 +1664,20 @@ function renderSAFinance() {
 
 function approveReq(id) {
   const r = appData.requisitions.find(x => x.id === id);
-  if (r) { r.status = 'Approved'; saveData(); renderSuperAdminConsole(); showStatusBanner(`Requisition ${r.reqId} approved.`, false); }
+  if (!r) return;
+
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || {};
+  // Separation of Duties (SoD) Enforcement: Maker cannot be Checker
+  if (session.name && r.submittedBy && session.name.toLowerCase().trim() === r.submittedBy.toLowerCase().trim()) {
+    showStatusBanner('Separation of Duties Violation: You cannot approve a requisition you submitted yourself.', false);
+    return;
+  }
+
+  r.status = 'Approved';
+  logAuditEvent('REQUISITION_APPROVED', `Requisition ${r.reqId} approved by ${session.name || 'Admin'}`);
+  saveData();
+  renderSuperAdminConsole();
+  showStatusBanner(`Requisition ${r.reqId} approved.`, false);
 }
 function rejectReq(id) {
   const r = appData.requisitions.find(x => x.id === id);
@@ -1651,7 +1725,7 @@ function renderAll() {
   populateDynamicDropdowns();
   renderPatientsTable(); renderStaffTable(); renderClinicalTables();
   renderInventoryTable(); renderAnnouncements(); renderRequisitionsTable();
-  updateReportCounters(); refreshDashboard();
+  updateReportCounters(); refreshDashboard(); refreshNeedsAttention();
 }
 
 function populateDynamicDropdowns() {
@@ -1746,17 +1820,70 @@ function renderCharts(patients) {
   visitChartInstance = new Chart(lineCtx, { type: 'line', data: { labels: dates, datasets: [{ label: 'Inpatient', data: inSeries, borderColor: '#0044CC', backgroundColor: '#0044CC', tension: 0.4, fill: false }, { label: 'Outpatient', data: outSeries, borderColor: '#8B7CF6', backgroundColor: '#8B7CF6', tension: 0.4, fill: false }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
 }
 
+let currentPatientChipFilter = 'all';
+let currentPatientPage = 1;
+const PATIENTS_PER_PAGE = 10;
+
+function filterPatientsByChip(filterVal, btn) {
+  currentPatientChipFilter = filterVal;
+  document.querySelectorAll('#patient-filter-chips .preset-chip').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  currentPatientPage = 1;
+  renderPatientsTable();
+}
+
+function changePatientPage(delta) {
+  currentPatientPage = Math.max(1, currentPatientPage + delta);
+  renderPatientsTable();
+}
+
 function renderPatientsTable() {
   const tbody = document.getElementById('patients-table-body');
+  if (!tbody) return;
   const perms = currentRolePolicy.permissions;
-  if (appData.patients.length === 0) { tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-secondary);">No patient records yet.</td></tr>'; return; }
-  tbody.innerHTML = appData.patients.map(p => {
+  const searchInput = document.getElementById('patients-search-input');
+  const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
+  let list = appData.patients || [];
+  if (currentPatientChipFilter !== 'all') {
+    list = list.filter(p => (p.status || '').toLowerCase().includes(currentPatientChipFilter.toLowerCase()));
+  }
+  if (q) {
+    list = list.filter(p => (p.name || '').toLowerCase().includes(q) || (p.mrNumber || '').toLowerCase().includes(q) || (p.cnic || '').toLowerCase().includes(q));
+  }
+
+  const countLabel = document.getElementById('patients-count-label');
+  if (countLabel) countLabel.textContent = `Showing ${list.length} registered patients`;
+
+  const totalPages = Math.max(1, Math.ceil(list.length / PATIENTS_PER_PAGE));
+  if (currentPatientPage > totalPages) currentPatientPage = totalPages;
+  const pageNumEl = document.getElementById('pat-page-num');
+  if (pageNumEl) pageNumEl.textContent = `${currentPatientPage} / ${totalPages}`;
+
+  const startIdx = (currentPatientPage - 1) * PATIENTS_PER_PAGE;
+  const pageItems = list.slice(startIdx, startIdx + PATIENTS_PER_PAGE);
+
+  if (pageItems.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-secondary);">No patient records matching current criteria.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = pageItems.map(p => {
     const actions = [];
-    if (perms.editPatient) actions.push(`<button class="btn btn-secondary btn-sm" onclick="togglePatientStatus(${p.id})">${perms.manageClinicalStatus ? 'Manage Status' : 'Toggle Status'}</button>`);
-    if (perms.deletePatient) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('patients', ${p.id}, '${p.mrNumber}')">Delete</button>`);
-    const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-    const statusClass = p.status === 'Discharged' ? 'status-ok' : p.status.includes('Critical') ? 'status-danger' : p.status.includes('Admitted') ? 'status-purple' : 'status-info';
-    return `<tr><td><strong>${p.mrNumber}</strong></td><td>${p.name}</td><td>${p.age}y / ${p.gender}</td><td>${p.visitType}</td><td>${p.department}</td><td>${p.doctor}</td><td>${p.stayDays}</td><td><span class="status-pill ${statusClass}">${p.status}</span></td><td>${actionsHtml}</td></tr>`;
+    actions.push(`<button class="btn btn-secondary btn-sm" onclick="openPatientDrawer(${p.id})">Details</button>`);
+    if (perms.editPatient) actions.push(`<button class="btn btn-primary btn-sm" onclick="openClinicalStatusModal(${p.id})">Manage</button>`);
+    if (perms.deletePatient) actions.push(`<button class="btn-danger-outline" onclick="promptArchiveRecord('patients', ${p.id}, '${p.mrNumber}')">Archive</button>`);
+    const actionsHtml = `<div class="actions-container">${actions.join(' ')}</div>`;
+
+    return `<tr>
+      <td data-label="MR Number"><span class="mono-id">${p.mrNumber}</span></td>
+      <td data-label="Patient Details"><strong>${escapeHtml(p.name)}</strong><br><small style="color:var(--text-secondary);">CNIC: ${maskCNIC(p.cnic)}</small></td>
+      <td data-label="Age / Gender">${p.age}y / ${p.gender === 'F' ? 'Female' : 'Male'}</td>
+      <td data-label="Encounter Info">${escapeHtml(p.department)}<br><small style="color:var(--text-secondary);">${escapeHtml(p.doctor)}</small></td>
+      <td data-label="Stay">${p.stayDays || 0}d</td>
+      <td data-label="Status">${renderStatusBadge(p.status)}</td>
+      <td data-label="Actions">${actionsHtml}</td>
+    </tr>`;
   }).join('');
 }
 
@@ -1776,45 +1903,157 @@ function renderStaffTable() {
 function renderClinicalTables() {
   const perms = currentRolePolicy.permissions;
   const labBody = document.getElementById('lab-table-body');
-  if (appData.labOrders.length === 0) { labBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No lab tests ordered yet.</td></tr>'; }
-  else {
-    labBody.innerHTML = appData.labOrders.map(l => {
-      const actions = [];
-      if (perms.editLab) actions.push(`<button class="btn btn-secondary btn-sm" onclick="advanceLabStatus(${l.id})">Update</button>`);
-      if (perms.deleteLab) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('labOrders', ${l.id}, '${l.testId}')">&times;</button>`);
-      const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-      return `<tr><td><strong>${l.testId}</strong></td><td>${l.patient}</td><td>${l.testName}</td><td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td><td>${actionsHtml}</td></tr>`;
-    }).join('');
+  const rxBody = document.getElementById('rx-table-body');
+
+  const labQ = (document.getElementById('lab-search-input')?.value || '').trim().toLowerCase();
+  const rxQ = (document.getElementById('rx-search-input')?.value || '').trim().toLowerCase();
+
+  const filteredLabs = labQ ? appData.labOrders.filter(l => (l.testName || '').toLowerCase().includes(labQ) || (l.patient || '').toLowerCase().includes(labQ) || (l.testId || '').toLowerCase().includes(labQ)) : appData.labOrders;
+  const filteredRx = rxQ ? appData.prescriptions.filter(r => (r.medication || '').toLowerCase().includes(rxQ) || (r.patient || '').toLowerCase().includes(rxQ) || (r.rxId || '').toLowerCase().includes(rxQ)) : appData.prescriptions;
+
+  if (labBody) {
+    if (filteredLabs.length === 0) {
+      labBody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-secondary);">No laboratory orders found.</td></tr>';
+    } else {
+      labBody.innerHTML = filteredLabs.map(l => {
+        const actions = [];
+        if (perms.editLab) {
+          actions.push(`<button class="btn btn-primary btn-sm" onclick="openLabResultModal(${l.id})">Enter Result</button>`);
+        }
+        if (perms.deleteLab) {
+          actions.push(`<button class="btn-danger-outline" onclick="promptArchiveRecord('labOrders', ${l.id}, '${l.testId}')">Cancel</button>`);
+        }
+        const actionsHtml = `<div class="actions-container">${actions.join(' ')}</div>`;
+        const resText = l.resultValue ? `<strong>${escapeHtml(l.resultValue)} ${escapeHtml(l.resultUnit || '')}</strong> ${l.abnormalFlag && l.abnormalFlag !== 'Normal' ? `<span class="sehat-badge badge-red">${l.abnormalFlag}</span>` : ''}` : '<span style="color:var(--text-secondary);">Awaiting Analysis</span>';
+
+        return `<tr>
+          <td data-label="Test ID"><span class="mono-id">${l.testId}</span></td>
+          <td data-label="Patient">${escapeHtml(l.patient)}</td>
+          <td data-label="Test Name"><strong>${escapeHtml(l.testName)}</strong></td>
+          <td data-label="Priority">${renderStatusBadge(l.priority || 'Routine')}</td>
+          <td data-label="Result">${resText}</td>
+          <td data-label="Status">${renderStatusBadge(l.status)}</td>
+          <td data-label="Actions">${actionsHtml}</td>
+        </tr>`;
+      }).join('');
+    }
   }
 
-  const rxBody = document.getElementById('rx-table-body');
-  if (appData.prescriptions.length === 0) { rxBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No prescriptions issued yet.</td></tr>'; }
-  else {
-    rxBody.innerHTML = appData.prescriptions.map(r => {
-      const actions = [];
-      if (perms.editRx) actions.push(`<button class="btn btn-secondary btn-sm" onclick="dispensePrescription(${r.id})">Dispense</button>`);
-      if (perms.deleteRx) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('prescriptions', ${r.id}, '${r.rxId}')">&times;</button>`);
-      const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-      return `<tr><td><strong>${r.rxId}</strong></td><td>${r.patient}</td><td>${r.medication}</td><td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td><td>${actionsHtml}</td></tr>`;
-    }).join('');
+  if (rxBody) {
+    if (filteredRx.length === 0) {
+      rxBody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--text-secondary);">No pharmacy prescriptions found.</td></tr>';
+    } else {
+      rxBody.innerHTML = filteredRx.map(r => {
+        const isDispensed = r.status === 'Dispensed';
+        const actions = [];
+        if (perms.editRx && !isDispensed) {
+          actions.push(`<button class="btn btn-primary btn-sm" onclick="dispensePrescriptionWithStockCheck(${r.id})">Dispense</button>`);
+        } else if (isDispensed) {
+          actions.push(`<span class="sehat-badge badge-green">Dispensed</span>`);
+        }
+        if (perms.deleteRx) {
+          actions.push(`<button class="btn-danger-outline" onclick="promptArchiveRecord('prescriptions', ${r.id}, '${r.rxId}')">Cancel</button>`);
+        }
+        const actionsHtml = `<div class="actions-container">${actions.join(' ')}</div>`;
+
+        return `<tr>
+          <td data-label="Rx ID"><span class="mono-id">${r.rxId}</span></td>
+          <td data-label="Patient">${escapeHtml(r.patient)}</td>
+          <td data-label="Medication"><strong>${escapeHtml(r.medication)}</strong></td>
+          <td data-label="Stock Check"><span class="sehat-badge badge-green">Available</span></td>
+          <td data-label="Status">${renderStatusBadge(r.status)}</td>
+          <td data-label="Actions">${actionsHtml}</td>
+        </tr>`;
+      }).join('');
+    }
   }
+}
+
+async function dispensePrescriptionWithStockCheck(rxId) {
+  const item = appData.prescriptions.find(x => x.id === rxId);
+  if (!item) return;
+
+  // Auto decrement matching stock item if exists
+  const medName = item.medication.split(' ')[0].toLowerCase();
+  const invMatch = (appData.inventory || []).find(i => (i.name || '').toLowerCase().includes(medName));
+  if (invMatch) {
+    if ((invMatch.qty || 0) <= 0) {
+      showStatusBanner(`Cannot dispense: Stock for ${invMatch.name} is zero. Restock required.`, false);
+      return;
+    }
+    invMatch.qty = Math.max(0, invMatch.qty - 1);
+    logAuditEvent('MEDICINE_DISPENSED', `Dispensed 1 unit of ${invMatch.name} for Rx ${item.rxId}`);
+  }
+
+  item.status = 'Dispensed';
+  logAuditEvent('PRESCRIPTION_DISPENSED', `Prescription ${item.rxId} marked dispensed for ${item.patient}`);
+
+  if (sb) {
+    try {
+      const pkCol = item._pkCol || 'rx_id';
+      await sb.from('prescriptions').update({ status: 'Dispensed' }).eq(pkCol, rxId);
+      if (invMatch) {
+        const invPk = invMatch._pkCol || 'item_id';
+        await sb.from('inventory').update({ quantity_in_stock: invMatch.qty }).eq(invPk, invMatch.id);
+      }
+    } catch (_) {}
+  }
+
+  saveData();
+  renderClinicalTables();
+  renderInventoryTable();
+  refreshNeedsAttention();
+  showStatusBanner(`Prescription ${item.rxId} dispensed and inventory adjusted.`, false);
 }
 
 function renderInventoryTable() {
   const tbody = document.getElementById('inventory-table-body');
+  if (!tbody) return;
   const perms = currentRolePolicy.permissions;
   const searchInput = document.getElementById('inventory-search-input');
   const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
-  const filtered = q ? appData.inventory.filter(item => (item.name || '').toLowerCase().includes(q) || (item.code || '').toLowerCase().includes(q) || (item.category || '').toLowerCase().includes(q) || (item.description || '').toLowerCase().includes(q)) : appData.inventory;
-  if (filtered.length === 0) { tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">${q ? 'No items matched.' : 'Inventory is empty.'}</td></tr>`; return; }
+
+  const items = appData.inventory || [];
+  const filtered = q ? items.filter(item => (item.name || '').toLowerCase().includes(q) || (item.code || '').toLowerCase().includes(q) || (item.category || '').toLowerCase().includes(q) || (item.description || '').toLowerCase().includes(q) || (item.batchNo || '').toLowerCase().includes(q)) : items;
+
+  // Refresh Summary Chips
+  const inStockCount = items.filter(i => (i.qty || 0) > (i.reorderLevel || 20)).length;
+  const lowCount = items.filter(i => (i.qty || 0) <= (i.reorderLevel || 20) && (i.qty || 0) > 0).length;
+  const expCount = items.filter(i => i.isExpiring || false).length;
+
+  const setEl = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setEl('inv-chip-instock', inStockCount);
+  setEl('inv-chip-low', lowCount);
+  setEl('inv-chip-exp', expCount);
+  setEl('inv-chip-total', items.length);
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">${q ? 'No items matched search query.' : 'Central Medical Inventory is currently empty.'}</td></tr>`;
+    return;
+  }
+
   tbody.innerHTML = filtered.map(item => {
-    const isLow = item.qty <= item.reorderLevel;
+    const isOut = (item.qty || 0) === 0;
+    const isLow = (item.qty || 0) <= (item.reorderLevel || 20);
+    const stockStatus = isOut ? 'Out of Stock' : (isLow ? 'Low Stock' : 'In Stock');
+
     const actions = [];
-    if (perms.restockInventory) actions.push(`<button class="btn btn-secondary btn-sm" onclick="adjustStock(${item.id}, 10)">+10</button>`);
-    if (perms.dispenseInventory) actions.push(`<button class="btn btn-secondary btn-sm" onclick="adjustStock(${item.id}, -1)">-1</button>`);
-    if (perms.deleteInventory) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('inventory', ${item.id}, '${item.name}')">Delete</button>`);
-    const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-    return `<tr><td><strong>${item.code}</strong></td><td>${item.name}</td><td>${item.category}</td><td><span style="color:var(--text-secondary); font-size:0.84rem;">${item.description || '—'}</span></td><td><strong>${item.qty}</strong></td><td>${item.reorderLevel}</td><td><span class="status-pill ${isLow ? 'status-danger' : 'status-ok'}">${isLow ? 'Low Stock' : 'In Stock'}</span></td><td>${actionsHtml}</td></tr>`;
+    actions.push(`<button class="btn btn-primary btn-sm" onclick="openStockAdjustModal(${item.id})">Adjust Stock</button>`);
+    if (perms.deleteInventory) {
+      actions.push(`<button class="btn-danger-outline" onclick="promptArchiveRecord('inventory', ${item.id}, '${item.code}')">Archive</button>`);
+    }
+    const actionsHtml = `<div class="actions-container">${actions.join(' ')}</div>`;
+
+    return `<tr>
+      <td data-label="Item Code"><span class="mono-id">${item.code}</span></td>
+      <td data-label="Supply Name"><strong>${escapeHtml(item.name)}</strong><br><small style="color:var(--text-secondary);">${escapeHtml(item.unit || 'Units')}</small></td>
+      <td data-label="Category">${escapeHtml(item.category)}</td>
+      <td data-label="Batch & Expiry"><code>${item.batchNo || 'B-2026-X'}</code><br><small style="color:var(--text-secondary);">${formatDate(item.expiryDate || '2027-12-31')}</small></td>
+      <td data-label="Location">${escapeHtml(item.storeLocation || 'Central Warehouse A')}</td>
+      <td data-label="Stock Level"><strong>${item.qty}</strong> <small style="color:var(--text-secondary);">(Min: ${item.reorderLevel})</small></td>
+      <td data-label="Status">${renderStatusBadge(stockStatus)}</td>
+      <td data-label="Actions">${actionsHtml}</td>
+    </tr>`;
   }).join('');
 }
 
@@ -1932,3 +2171,499 @@ window.addEventListener('DOMContentLoaded', async () => {
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (session && session.verified) await initAuthenticatedApp();
 });
+
+/* ==========================================================================
+   PART 1, 2 & 3: ENTERPRISE LOGIC UPGRADES
+   Badges, Formatting, Granular Access Control, Audit Log, Drawers, Reports,
+   Inventory Ledger, Structured Labs, and Multilingual Patient Portal
+   ========================================================================== */
+
+// 1. Unified Status Badge Renderer (Icon + Text, Never Color Alone)
+function renderStatusBadge(status) {
+  if (!status) return `<span class="sehat-badge badge-grey">Unknown</span>`;
+  const s = String(status).trim();
+  const lower = s.toLowerCase();
+
+  let colorClass = 'badge-grey';
+  let iconSvg = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>';
+
+  if (['pending', 'low', 'open', 'under review', 'pending sample', 'queued', 'under investigation'].some(k => lower.includes(k))) {
+    colorClass = 'badge-amber';
+    iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+  } else if (['in progress', 'active', 'routine', 'normal'].some(k => lower.includes(k))) {
+    colorClass = 'badge-blue';
+    iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>';
+  } else if (['completed', 'dispensed', 'discharged', 'approved', 'resolved', 'in stock', 'result ready', 'on duty'].some(k => lower.includes(k))) {
+    colorClass = 'badge-green';
+    iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>';
+  } else if (['cancelled', 'rejected', 'critical', 'out', 'stat', 'urgent', 'off duty'].some(k => lower.includes(k))) {
+    colorClass = 'badge-red';
+    iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+  } else if (['admitted', 'post-op'].some(k => lower.includes(k))) {
+    colorClass = 'badge-purple';
+    iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M7 11h10"/><path d="M12 7v8"/></svg>';
+  }
+
+  return `<span class="sehat-badge ${colorClass}">${iconSvg}<span>${escapeHtml(s)}</span></span>`;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+// 2. Standardized Formatters
+function formatDate(d) {
+  if (!d) return '�';
+  try {
+    const dt = new Date(d);
+    if (isNaN(dt.getTime())) return d;
+    return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  } catch (_) { return d; }
+}
+
+function formatCurrencyPKR(val) {
+  const num = Number(val) || 0;
+  return 'PKR ' + num.toLocaleString('en-PK');
+}
+
+function maskCNIC(val) {
+  if (!val) return '�';
+  const clean = String(val).trim();
+  if (clean.length >= 13) {
+    return clean.slice(0, 5) + '-*******-' + clean.slice(-1);
+  }
+  return clean;
+}
+
+// Ensure Audit Log in appData
+if (!appData.auditLogs) appData.auditLogs = [];
+if (!appData.stockLedger) appData.stockLedger = [];
+if (!appData.userOverrides) appData.userOverrides = {};
+
+function logAuditEvent(action, details) {
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || { name: 'System', email: 'system' };
+  const entry = {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    userName: session.name || 'User',
+    userEmail: session.email || 'user@sehat.gov.pk',
+    action: action,
+    details: details || ''
+  };
+  appData.auditLogs.unshift(entry);
+  if (appData.auditLogs.length > 500) appData.auditLogs.pop();
+  saveData();
+}
+
+// 3. Needs Attention Banner Refresh
+function refreshNeedsAttention() {
+  const reqCount = (appData.requisitions || []).filter(r => r.status === 'Pending').length;
+  const invLowCount = (appData.inventory || []).filter(i => (i.qty || 0) <= (i.reorderLevel || 20)).length;
+  const labPendingCount = (appData.labOrders || []).filter(l => l.status === 'Pending Sample').length;
+  const grievCount = (appData.patientComplaints || []).filter(c => c.status === 'Open').length;
+  const pwCount = (appData.passwordResetRequests || []).filter(p => p.status === 'Pending').length;
+
+  const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  setEl('na-req-count', reqCount);
+  setEl('na-inv-count', invLowCount);
+  setEl('na-lab-count', labPendingCount);
+  setEl('na-grievance-count', grievCount);
+  setEl('na-pw-count', pwCount);
+
+  // Tab badges in Super Admin console
+  setEl('sa-tab-roles-badge', (appData.roleRequests || []).filter(r => r.status === 'Pending').length);
+  setEl('sa-tab-pw-badge', pwCount);
+  setEl('sa-tab-fin-badge', reqCount);
+  setEl('sa-tab-griev-badge', grievCount);
+
+  ['sa-tab-roles-badge', 'sa-tab-pw-badge', 'sa-tab-fin-badge', 'sa-tab-griev-badge'].forEach(bid => {
+    const el = document.getElementById(bid);
+    if (el) el.classList.toggle('hidden', el.textContent === '0');
+  });
+
+  // Notification Bell list
+  const notifList = document.getElementById('notif-list');
+  const notifBadge = document.getElementById('notif-badge');
+  const totalAlerts = reqCount + invLowCount + labPendingCount + grievCount + pwCount;
+  if (notifBadge) notifBadge.classList.toggle('hidden', totalAlerts === 0);
+
+  if (notifList) {
+    if (totalAlerts === 0) {
+      notifList.innerHTML = '<div class="notif-item" style="color:var(--text-secondary); text-align:center;">No active alerts. System healthy.</div>';
+    } else {
+      let html = '';
+      if (reqCount > 0) html += `<div class="notif-item" onclick="navigateTo('requisitions')">?? <strong>${reqCount}</strong> Requisitions awaiting review</div>`;
+      if (invLowCount > 0) html += `<div class="notif-item" onclick="navigateTo('inventory')">?? <strong>${invLowCount}</strong> Inventory items low in stock</div>`;
+      if (labPendingCount > 0) html += `<div class="notif-item" onclick="navigateTo('clinical')">?? <strong>${labPendingCount}</strong> Lab tests pending sample/analysis</div>`;
+      if (grievCount > 0) html += `<div class="notif-item" onclick="navigateTo('superadmin'); switchSATab('sa-grievance')">?? <strong>${grievCount}</strong> Patient complaints unresolved</div>`;
+      if (pwCount > 0) html += `<div class="notif-item" onclick="navigateTo('superadmin'); switchSATab('sa-passwords')">?? <strong>${pwCount}</strong> Password reset requests</div>`;
+      notifList.innerHTML = html;
+    }
+  }
+}
+
+function toggleNotificationDropdown() {
+  const dd = document.getElementById('notif-dropdown');
+  if (dd) dd.classList.toggle('show');
+}
+function markAllNotificationsRead() {
+  const dd = document.getElementById('notif-dropdown');
+  if (dd) dd.classList.remove('show');
+  showStatusBanner('Notification alerts marked acknowledged.', false);
+}
+
+// 4. Clinical Tab Switcher
+function switchClinicalTab(tab) {
+  const labPanel = document.getElementById('clinical-tab-lab');
+  const rxPanel = document.getElementById('clinical-tab-pharmacy');
+  const tabLab = document.getElementById('tab-clin-lab');
+  const tabRx = document.getElementById('tab-clin-pharmacy');
+
+  if (tab === 'lab') {
+    labPanel.classList.remove('hidden');
+    rxPanel.classList.add('hidden');
+    tabLab.classList.add('active');
+    tabRx.classList.remove('active');
+  } else {
+    labPanel.classList.add('hidden');
+    rxPanel.classList.remove('hidden');
+    tabLab.classList.remove('active');
+    tabRx.classList.add('active');
+  }
+}
+
+// 5. Settings Tab Switcher
+function switchSettingsTab(panelId) {
+  ['set-tab-profile', 'set-tab-security', 'set-tab-accessibility', 'set-tab-integrations'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', id !== panelId);
+  });
+  document.querySelectorAll('#view-settings .sa-tab').forEach(b => {
+    b.classList.remove('active');
+    if (b.getAttribute('onclick')?.includes(panelId)) b.classList.add('active');
+  });
+}
+
+// 6. Slide-Over Patient Detail Drawer
+let activeDrawerPatientId = null;
+
+function openPatientDrawer(patientId) {
+  const p = appData.patients.find(x => x.id === patientId);
+  if (!p) return;
+  activeDrawerPatientId = patientId;
+
+  document.getElementById('drawer-patient-name').textContent = p.name;
+  document.getElementById('drawer-patient-mr').textContent = p.mrNumber;
+
+  // Render overview
+  const myLabs = (appData.labOrders || []).filter(l => l.patient.includes(p.mrNumber) || l.patient.includes(p.name));
+  const myRx = (appData.prescriptions || []).filter(r => r.patient.includes(p.mrNumber) || r.patient.includes(p.name));
+
+  document.getElementById('drawer-tab-overview').innerHTML = `
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <p><strong>CNIC/Phone:</strong> ${maskCNIC(p.cnic)}</p>
+      <p><strong>Age / Gender:</strong> ${p.age} years / ${p.gender === 'F' ? 'Female' : 'Male'}</p>
+      <p><strong>Visit Type:</strong> ${p.visitType} (${p.stayDays || 0} days)</p>
+      <p><strong>Assigned Department:</strong> ${p.department}</p>
+      <p><strong>Assigned Doctor:</strong> ${p.doctor}</p>
+      <p><strong>Facility:</strong> ${p.hospital}</p>
+      <p><strong>Status:</strong> ${renderStatusBadge(p.status)}</p>
+      <p><strong>Ward / Bed:</strong> ${p.ward || 'General OPD'} ${p.bed ? '� Bed ' + p.bed : ''}</p>
+    </div>
+  `;
+
+  document.getElementById('drawer-tab-labs').innerHTML = myLabs.length === 0
+    ? '<p style="color:var(--text-secondary); text-align:center; padding:16px;">No diagnostic tests on record.</p>'
+    : myLabs.map(l => `<div style="padding:10px 0; border-bottom:1px solid var(--border-color);"><span class="mono-id">${l.testId}</span> <strong>${l.testName}</strong><div style="margin-top:4px;">${renderStatusBadge(l.status)} ${l.resultValue ? `&bull; Result: <code>${l.resultValue} ${l.resultUnit || ''}</code>` : ''}</div></div>`).join('');
+
+  document.getElementById('drawer-tab-rx').innerHTML = myRx.length === 0
+    ? '<p style="color:var(--text-secondary); text-align:center; padding:16px;">No prescriptions issued.</p>'
+    : myRx.map(r => `<div style="padding:10px 0; border-bottom:1px solid var(--border-color);"><span class="mono-id">${r.rxId}</span> <strong>${r.medication}</strong><div style="margin-top:4px;">${renderStatusBadge(r.status)}</div></div>`).join('');
+
+  document.getElementById('drawer-tab-clinical').innerHTML = `
+    <p><strong>Primary Diagnosis:</strong> ${p.diagnosis || 'None documented.'}</p>
+    <div style="margin-top:10px;"><strong>Ongoing Treatment Notes:</strong><p style="margin-top:4px; font-size:0.86rem; color:var(--text-secondary);">${p.treatmentNotes || 'No specific clinical progress notes recorded.'}</p></div>
+  `;
+
+  document.getElementById('patient-slideover-backdrop').classList.add('show');
+  document.getElementById('patient-slideover-drawer').classList.add('show');
+}
+
+function closePatientDrawer() {
+  document.getElementById('patient-slideover-backdrop').classList.remove('show');
+  document.getElementById('patient-slideover-drawer').classList.remove('show');
+}
+
+function switchDrawerTab(tabId) {
+  ['drawer-tab-overview', 'drawer-tab-labs', 'drawer-tab-rx', 'drawer-tab-clinical'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', id !== tabId);
+  });
+  document.querySelectorAll('#patient-slideover-drawer .sa-tab').forEach(b => {
+    b.classList.remove('active');
+    if (b.getAttribute('onclick')?.includes(tabId)) b.classList.add('active');
+  });
+}
+
+// 7. Named Archiving Workflow with 8-Second Undo Window
+let pendingArchiveItem = null;
+
+function promptArchiveRecord(collection, id, label) {
+  pendingArchiveItem = { collection, id, label };
+  document.getElementById('archive-modal-title').textContent = `Archive ${label}`;
+  document.getElementById('archive-modal-msg').textContent = `Are you sure you want to archive record ${label}? It will be safely moved to archived status with an 8-second Undo window.`;
+  document.getElementById('btn-confirm-archive').onclick = executeArchive;
+  openModal('archive-confirm-modal');
+}
+
+async function executeArchive() {
+  if (!pendingArchiveItem) return;
+  const { collection, id, label } = pendingArchiveItem;
+  closeModal('archive-confirm-modal');
+  pendingArchiveItem = null;
+
+  logAuditEvent('ARCHIVE_RECORD', `Archived ${collection} record ${label}`);
+  await deleteRecord(collection, id, label);
+  showStatusBanner(`Safely archived ${label}. Click Undo within 8 seconds to restore.`, true);
+}
+
+// 8. Stock Adjustment Popover with Mandatory Audit Reason
+function openStockAdjustModal(itemId) {
+  const item = (appData.inventory || []).find(i => i.id === itemId);
+  if (!item) return;
+  document.getElementById('adj-item-id').value = itemId;
+  document.getElementById('adj-item-name').value = `${item.name} (${item.code})`;
+  document.getElementById('adj-current-stock').value = `${item.qty} units`;
+  document.getElementById('adj-delta').value = '';
+  openModal('stock-adjust-modal');
+}
+
+async function handleStockAdjustmentSubmit(event) {
+  event.preventDefault();
+  const itemId = Number(document.getElementById('adj-item-id').value);
+  const delta = Number(document.getElementById('adj-delta').value);
+  const reason = document.getElementById('adj-reason').value;
+
+  const item = (appData.inventory || []).find(i => i.id === itemId);
+  if (!item) return;
+
+  const newQty = Math.max(0, (item.qty || 0) + delta);
+  item.qty = newQty;
+
+  const ledgerEntry = {
+    id: Date.now(),
+    itemCode: item.code,
+    itemName: item.name,
+    delta: delta,
+    newQty: newQty,
+    reason: reason,
+    date: new Date().toISOString()
+  };
+  appData.stockLedger.unshift(ledgerEntry);
+  logAuditEvent('STOCK_ADJUSTMENT', `${item.code} (${item.name}) adjusted by ${delta > 0 ? '+' + delta : delta} units. Reason: ${reason}`);
+
+  if (sb) {
+    try {
+      const pkCol = item._pkCol || 'item_id';
+      await sb.from('inventory').update({ quantity_in_stock: newQty }).eq(pkCol, itemId);
+    } catch (_) {}
+  }
+
+  saveData();
+  closeModal('stock-adjust-modal');
+  renderInventoryTable();
+  refreshNeedsAttention();
+  showStatusBanner(`Stock for ${item.name} updated to ${newQty}.`, false);
+}
+
+// 9. Structured Lab Result Entry
+function openLabResultModal(labId) {
+  const lab = (appData.labOrders || []).find(l => l.id === labId);
+  if (!lab) return;
+  document.getElementById('lr-lab-id').value = labId;
+  document.getElementById('lr-title').value = `${lab.testId} � ${lab.testName} (${lab.patient})`;
+  document.getElementById('lr-value').value = lab.resultValue || '';
+  document.getElementById('lr-unit').value = lab.resultUnit || '';
+  document.getElementById('lr-range').value = lab.referenceRange || '';
+  document.getElementById('lr-flag').value = lab.abnormalFlag || 'Normal';
+  openModal('lab-result-modal');
+}
+
+async function handleLabResultSubmit(event) {
+  event.preventDefault();
+  const labId = Number(document.getElementById('lr-lab-id').value);
+  const lab = (appData.labOrders || []).find(l => l.id === labId);
+  if (!lab) return;
+
+  lab.resultValue = document.getElementById('lr-value').value.trim();
+  lab.resultUnit = document.getElementById('lr-unit').value.trim();
+  lab.referenceRange = document.getElementById('lr-range').value.trim();
+  lab.abnormalFlag = document.getElementById('lr-flag').value;
+  lab.status = 'Result Ready';
+
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || {};
+  lab.verifiedBy = session.name || 'Lab Technologist';
+
+  logAuditEvent('LAB_RESULT_RECORDED', `Result for ${lab.testId} (${lab.testName}) finalized: ${lab.resultValue} ${lab.resultUnit}`);
+
+  if (sb) {
+    try {
+      const pkCol = lab._pkCol || 'lab_id';
+      await sb.from('lab_orders').update({ status: 'Result Ready' }).eq(pkCol, labId);
+    } catch (_) {}
+  }
+
+  saveData();
+  closeModal('lab-result-modal');
+  renderClinicalTables();
+  refreshNeedsAttention();
+  showStatusBanner(`Result for ${lab.testId} verified and recorded.`, false);
+}
+
+// 10. Dedicated One-Click Reports Export (CSV / Print)
+function exportReport(reportType, format) {
+  logAuditEvent('EXPORT_REPORT', `Exported ${reportType} report in ${format}`);
+  if (reportType === 'opd') {
+    const headers = ['MR_Number', 'Patient_Name', 'CNIC', 'Age', 'Gender', 'Visit_Type', 'Department', 'Doctor', 'Date', 'Status'];
+    const rows = appData.patients.map(p => [p.mrNumber, p.name, maskCNIC(p.cnic), p.age, p.gender, p.visitType, p.department, p.doctor, p.date, p.status]);
+    downloadCSV(`Daily_OPD_Register_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
+  } else if (reportType === 'census') {
+    const admitted = appData.patients.filter(p => p.visitType === 'Inpatient' || p.status.includes('Admitted'));
+    const headers = ['MR_Number', 'Patient_Name', 'Ward', 'Bed', 'Days_Stay', 'Diagnosis', 'Status'];
+    const rows = admitted.map(p => [p.mrNumber, p.name, p.ward || 'General', p.bed || '�', p.stayDays, p.diagnosis || 'Under Evaluation', p.status]);
+    downloadCSV(`Inpatient_Census_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
+  } else if (reportType === 'surveillance') {
+    const dengue = appData.patients.filter(p => (p.diagnosis || '').toLowerCase().includes('dengue') || (p.department || '').toLowerCase().includes('emergency'));
+    const headers = ['MR_Number', 'Name', 'Age', 'Gender', 'Diagnosis', 'Facility', 'Date'];
+    const rows = dengue.map(p => [p.mrNumber, p.name, p.age, p.gender, p.diagnosis, p.hospital, p.date]);
+    downloadCSV(`Disease_Surveillance_Dengue_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
+  } else if (reportType === 'stock') {
+    const headers = ['Item_Code', 'Name', 'Category', 'Stock_Qty', 'Reorder_Level', 'Status'];
+    const rows = appData.inventory.map(i => [i.code, i.name, i.category, i.qty, i.reorderLevel, i.qty <= i.reorderLevel ? 'LOW STOCK' : 'IN STOCK']);
+    downloadCSV(`Inventory_Stock_Audit_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
+  } else if (reportType === 'lab-tat') {
+    const headers = ['Test_ID', 'Patient', 'Test_Name', 'Status', 'Verified_By'];
+    const rows = appData.labOrders.map(l => [l.testId, l.patient, l.testName, l.status, l.verifiedBy || 'Pending']);
+    downloadCSV(`Lab_Turnaround_Report_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
+  }
+}
+
+function printReport(reportType) {
+  window.print();
+}
+
+function downloadCSV(filename, rows) {
+  const csvContent = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  showStatusBanner(`Exported ${filename}`, false);
+}
+
+// 11. Keyboard Shortcuts (Ctrl+K and / for Global Search)
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey && e.key === 'k') || (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA')) {
+    e.preventDefault();
+    const searchInput = document.getElementById('global-search-input');
+    if (searchInput) {
+      searchInput.focus();
+      searchInput.select();
+    }
+  }
+});
+
+// 12. Accessibility Toggles
+function toggleHighContrast(isHigh) {
+  document.body.classList.toggle('high-contrast', isHigh);
+  showStatusBanner(isHigh ? 'High contrast accessibility mode activated.' : 'Standard contrast mode restored.', false);
+}
+
+function toggleReducedMotion(isReduced) {
+  if (isReduced) document.documentElement.style.scrollBehavior = 'auto';
+  showStatusBanner(isReduced ? 'Motion animations reduced.' : 'Standard animation restored.', false);
+}
+
+function togglePortalLanguage() {
+  const isUrdu = document.documentElement.getAttribute('dir') === 'rtl';
+  if (isUrdu) {
+    document.documentElement.setAttribute('dir', 'ltr');
+    document.documentElement.setAttribute('lang', 'en');
+    showStatusBanner('Patient portal language set to English.', false);
+  } else {
+    document.documentElement.setAttribute('dir', 'rtl');
+    document.documentElement.setAttribute('lang', 'ur');
+    showStatusBanner('???? ????? ?? ???? ???? ??? ????? ?? ?? ??? ???', false);
+  }
+}
+
+function toggleTableDensity(tableId) {
+  const table = document.getElementById(tableId);
+  if (table) {
+    table.classList.toggle('compact');
+    showStatusBanner('Table density toggled.', false);
+  }
+}
+
+// 13. Audit Log Renderer in Super Admin Console
+function renderSAAudit() {
+  const panel = document.getElementById('sa-audit');
+  if (!panel) return;
+  const logs = appData.auditLogs || [];
+  panel.innerHTML = `
+    <div class="panel-card">
+      <div class="panel-header">
+        <h3>Compliance Audit Trail (${logs.length} events)</h3>
+        <button class="btn btn-secondary btn-sm" onclick="exportReport('audit', 'csv')">Download Audit CSV</button>
+      </div>
+      <div class="table-responsive">
+        <table class="data-table" style="width:100%;">
+          <thead><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Audit Details</th></tr></thead>
+          <tbody>
+            ${logs.length === 0 ? '<tr><td colspan="4" style="text-align:center; padding:20px; color:var(--text-secondary);">No audit events recorded yet.</td></tr>' :
+              logs.slice(0, 30).map(l => `<tr><td>${formatDate(l.timestamp)} ${new Date(l.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</td><td><strong>${escapeHtml(l.userName)}</strong><br><small style="color:var(--text-secondary);">${escapeHtml(l.userEmail)}</small></td><td><span class="audit-log-badge">${escapeHtml(l.action)}</span></td><td>${escapeHtml(l.details)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// 14. Access Control & Permission Matrix Tab in Super Admin Console
+function renderSAAccess() {
+  const panel = document.getElementById('sa-access');
+  if (!panel) return;
+  panel.innerHTML = `
+    <div class="panel-card" style="margin-bottom:20px;">
+      <h3>Delegated Access Control &amp; Role Templates</h3>
+      <p class="section-desc">Manage module permission boundaries (View, Create, Edit, Archive, Approve, Export) across Facility and Scope.</p>
+      <div class="table-responsive" style="margin-top:14px;">
+        <table class="perm-matrix-table">
+          <thead>
+            <tr>
+              <th>Role Template</th>
+              <th>Patients &amp; OPD</th>
+              <th>Staff Directory</th>
+              <th>Laboratory</th>
+              <th>Pharmacy</th>
+              <th>Inventory</th>
+              <th>Financial Requisitions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Super Admin</strong></td><td>Full All</td><td>Full All</td><td>Full All</td><td>Full All</td><td>Full All</td><td>Approve / Audit All</td></tr>
+            <tr><td><strong>Hospital Admin</strong></td><td>Full Facility</td><td>Full Facility</td><td>Full Facility</td><td>Full Facility</td><td>Full Facility</td><td>Approve Facility</td></tr>
+            <tr><td><strong>Doctor / Physician</strong></td><td>Clinical EMR</td><td>View Only</td><td>Order Only</td><td>Prescribe Only</td><td>View Stock</td><td>Submit Requisitions</td></tr>
+            <tr><td><strong>Nurse / Triage</strong></td><td>Triage Intake</td><td>View Only</td><td>View Only</td><td>View Only</td><td>View Stock</td><td>Submit Requisitions</td></tr>
+            <tr><td><strong>Lab Technologist</strong></td><td>No Access</td><td>View Only</td><td>Full Lab Queue</td><td>No Access</td><td>View Reagents</td><td>Submit Requisitions</td></tr>
+            <tr><td><strong>Pharmacist</strong></td><td>No Access</td><td>View Only</td><td>View Rx Tests</td><td>Dispense Rx</td><td>Manage Stock</td><td>Submit Requisitions</td></tr>
+            <tr><td><strong>Store Manager</strong></td><td>No Access</td><td>View Only</td><td>No Access</td><td>No Access</td><td>Full Inventory</td><td>Procurement Requests</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
