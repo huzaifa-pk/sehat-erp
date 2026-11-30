@@ -1,7 +1,8 @@
 /* ==========================================================================
    SEHAT ERP — Core Application Logic
    Cloud Sync via Supabase (Auth + Postgres Tables) & Real EmailJS 6-Digit OTP
-   with Role-Based Access Control (RBAC) and automatic localStorage fallback.
+   with Role-Based Access Control (RBAC), Super Admin Governance,
+   Patient Portal, Requisitions, Clinical Status, and auto-hiding toast.
    ========================================================================== */
 
 const SUPABASE_URL = 'https://pdylioesdjbrtzxmtikk.supabase.co';
@@ -9,6 +10,8 @@ const SUPABASE_ANON_KEY = 'sb_publishable_E9BUcMpSfIByXel3hxEXHw_G7XB-ksi';
 const sb = window.supabase
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
+
+const SUPER_ADMIN_EMAIL = 'muhammadhuzaifaaw@gmail.com';
 
 const DEFAULT_EMAILJS_CFG = {
   publicKey: 'YIkYVPkUwWgfGA734',
@@ -34,6 +37,15 @@ const COLLECTION_TABLES = {
   announcements: { table: 'announcements', pk: 'notice_id' }
 };
 
+/* ================= DOCTOR DETECTION KEYWORDS ================= */
+const DOCTOR_KEYWORDS = ['dr.', 'dr ', 'physician', 'surgeon', 'cardiologist', 'medical officer', 'doctor'];
+
+function isDoctorStaff(staff) {
+  const name = (staff.name || staff.full_name || '').toLowerCase();
+  const role = (staff.role || staff.designation || '').toLowerCase();
+  return DOCTOR_KEYWORDS.some(kw => name.includes(kw) || role.includes(kw));
+}
+
 /* ================= ROLE-BASED ACCESS CONTROL (RBAC) POLICIES ================= */
 const LEGACY_ROLE_MAP = {
   'OPD Doctor': 'Doctor / Physician',
@@ -42,12 +54,33 @@ const LEGACY_ROLE_MAP = {
 };
 
 const ROLE_POLICIES = {
+  'Super Admin': {
+    views: ['dashboard', 'patients', 'staff', 'clinical', 'inventory', 'requisitions', 'announcements', 'reports', 'superadmin', 'settings'],
+    banner: {
+      badge: 'Super Admin',
+      title: 'District Health Officer — Full Governance',
+      desc: 'Unrestricted Super Admin access: user provisioning, role governance, financial approvals, patient grievances, and all hospital modules.',
+      scope: 'Full System + Governance'
+    },
+    permissions: {
+      addPatient: true, editPatient: true, deletePatient: true,
+      addStaff: true, deleteStaff: true,
+      addLab: true, editLab: true, deleteLab: true,
+      addRx: true, editRx: true, deleteRx: true,
+      addInventory: true, restockInventory: true, dispenseInventory: true, deleteInventory: true,
+      postAnnouncement: true, deleteAnnouncement: true,
+      manageEmailSettings: true,
+      prioritizeClinical: null,
+      manageClinicalStatus: true,
+      submitRequisition: true
+    }
+  },
   'Hospital Admin': {
-    views: ['dashboard', 'patients', 'staff', 'clinical', 'inventory', 'announcements', 'reports', 'settings'],
+    views: ['dashboard', 'patients', 'staff', 'clinical', 'inventory', 'requisitions', 'announcements', 'reports', 'settings'],
     banner: {
       badge: 'Hospital Admin',
       title: 'Full Administrative Control',
-      desc: 'Unrestricted access to all 7 hospital modules, record creation/deletion, staff management, and EmailJS system settings.',
+      desc: 'Unrestricted access to all hospital modules, record creation/deletion, staff management, and EmailJS system settings.',
       scope: 'Full System Access'
     },
     permissions: {
@@ -58,15 +91,17 @@ const ROLE_POLICIES = {
       addInventory: true, restockInventory: true, dispenseInventory: true, deleteInventory: true,
       postAnnouncement: true, deleteAnnouncement: true,
       manageEmailSettings: true,
-      prioritizeClinical: null
+      prioritizeClinical: null,
+      manageClinicalStatus: true,
+      submitRequisition: true
     }
   },
   'Doctor / Physician': {
-    views: ['dashboard', 'patients', 'staff', 'clinical', 'announcements', 'settings'],
+    views: ['dashboard', 'patients', 'staff', 'clinical', 'requisitions', 'announcements', 'settings'],
     banner: {
       badge: 'Doctor / Physician',
       title: 'Clinical Doctor Workspace',
-      desc: 'Full patient registration & status updates, diagnostic lab ordering, and prescription writing. Staff & circulars are read-only.',
+      desc: 'Full patient registration & status updates, diagnostic lab ordering, prescription writing, and requisition submissions.',
       scope: 'Clinical & EMR Scope'
     },
     permissions: {
@@ -77,15 +112,17 @@ const ROLE_POLICIES = {
       addInventory: false, restockInventory: false, dispenseInventory: false, deleteInventory: false,
       postAnnouncement: false, deleteAnnouncement: false,
       manageEmailSettings: false,
-      prioritizeClinical: null
+      prioritizeClinical: null,
+      manageClinicalStatus: true,
+      submitRequisition: true
     }
   },
   'Nurse / Triage': {
-    views: ['dashboard', 'patients', 'staff', 'announcements', 'settings'],
+    views: ['dashboard', 'patients', 'staff', 'requisitions', 'announcements', 'settings'],
     banner: {
       badge: 'Nurse / Triage',
       title: 'Nursing & OPD Triage Workspace',
-      desc: 'Register incoming patients for OPD/IPD triage and update patient status. Staff directory and circulars are read-only.',
+      desc: 'Register incoming patients for OPD/IPD triage and update patient status.',
       scope: 'Patient Intake & Triage'
     },
     permissions: {
@@ -96,15 +133,17 @@ const ROLE_POLICIES = {
       addInventory: false, restockInventory: false, dispenseInventory: false, deleteInventory: false,
       postAnnouncement: false, deleteAnnouncement: false,
       manageEmailSettings: false,
-      prioritizeClinical: null
+      prioritizeClinical: null,
+      manageClinicalStatus: false,
+      submitRequisition: true
     }
   },
   'Lab Technologist': {
-    views: ['dashboard', 'clinical', 'announcements', 'settings'],
+    views: ['dashboard', 'clinical', 'requisitions', 'announcements', 'settings'],
     banner: {
       badge: 'Lab Technologist',
       title: 'Laboratory Diagnostic Console',
-      desc: 'Prioritized diagnostic queue with full lab test ordering and result status updates. Pharmacy prescriptions remain read-only.',
+      desc: 'Prioritized diagnostic queue with full lab test ordering and result status updates.',
       scope: 'Diagnostics Scope'
     },
     permissions: {
@@ -115,15 +154,17 @@ const ROLE_POLICIES = {
       addInventory: false, restockInventory: false, dispenseInventory: false, deleteInventory: false,
       postAnnouncement: false, deleteAnnouncement: false,
       manageEmailSettings: false,
-      prioritizeClinical: 'lab'
+      prioritizeClinical: 'lab',
+      manageClinicalStatus: false,
+      submitRequisition: true
     }
   },
   'Pharmacist': {
-    views: ['dashboard', 'clinical', 'inventory', 'announcements', 'settings'],
+    views: ['dashboard', 'clinical', 'inventory', 'requisitions', 'announcements', 'settings'],
     banner: {
       badge: 'Pharmacist',
       title: 'Pharmacy & Stock Console',
-      desc: 'Prioritized prescription dispensing queue and medicine stock dispensing. Diagnostic lab orders remain read-only.',
+      desc: 'Prioritized prescription dispensing queue and medicine stock management.',
       scope: 'Dispensing & Stock Scope'
     },
     permissions: {
@@ -134,15 +175,17 @@ const ROLE_POLICIES = {
       addInventory: false, restockInventory: false, dispenseInventory: true, deleteInventory: false,
       postAnnouncement: false, deleteAnnouncement: false,
       manageEmailSettings: false,
-      prioritizeClinical: 'pharmacy'
+      prioritizeClinical: 'pharmacy',
+      manageClinicalStatus: false,
+      submitRequisition: true
     }
   },
   'Inventory / Store Manager': {
-    views: ['dashboard', 'inventory', 'reports', 'announcements', 'settings'],
+    views: ['dashboard', 'inventory', 'requisitions', 'reports', 'announcements', 'settings'],
     banner: {
       badge: 'Inventory / Store Manager',
       title: 'Medical Inventory & Store Console',
-      desc: 'Full management of medicine stock, clinical descriptions, restocking, deletions, and inventory export reports.',
+      desc: 'Full management of medicine stock, restocking, deletions, and inventory export reports.',
       scope: 'Supply Chain & Reports'
     },
     permissions: {
@@ -153,42 +196,46 @@ const ROLE_POLICIES = {
       addInventory: true, restockInventory: true, dispenseInventory: true, deleteInventory: true,
       postAnnouncement: false, deleteAnnouncement: false,
       manageEmailSettings: false,
-      prioritizeClinical: null
+      prioritizeClinical: null,
+      manageClinicalStatus: false,
+      submitRequisition: true
     }
   }
 };
 
 function normalizeRole(role) {
   const mapped = LEGACY_ROLE_MAP[role] || role;
-  return ROLE_POLICIES[mapped] ? mapped : 'Hospital Admin';
+  return ROLE_POLICIES[mapped] ? mapped : 'Doctor / Physician';
 }
 
 function getRolePolicy(role) {
   return ROLE_POLICIES[normalizeRole(role)];
 }
 
-// Clean initial state with ZERO dummy records so user enters their own data
 function getInitialData() {
   return {
-    patients: [],
-    staff: [],
-    labOrders: [],
-    prescriptions: [],
-    inventory: [],
-    announcements: []
+    patients: [], staff: [], labOrders: [], prescriptions: [],
+    inventory: [], announcements: [],
+    requisitions: [], roleRequests: [], passwordResetRequests: [], patientComplaints: []
   };
 }
 
 let appData = JSON.parse(localStorage.getItem(STORAGE_KEYS.DATA)) || getInitialData();
+// Ensure new collections exist
+if (!appData.requisitions) appData.requisitions = [];
+if (!appData.roleRequests) appData.roleRequests = [];
+if (!appData.passwordResetRequests) appData.passwordResetRequests = [];
+if (!appData.patientComplaints) appData.patientComplaints = [];
+
 let pendingVerificationUser = null;
 let lastDeletedSnapshot = null;
 let lastDeletedRecord = null;
 let ageChartInstance = null;
 let visitChartInstance = null;
 let isCloudSynced = false;
-let currentRolePolicy = ROLE_POLICIES['Hospital Admin'];
+let currentRolePolicy = ROLE_POLICIES['Doctor / Physician'];
+let toastTimeout = null;
 
-// SHA-256 Password Hashing using Web Crypto API (used for offline localStorage fallback)
 async function hashPassword(password) {
   if (window.crypto && window.crypto.subtle) {
     const encoder = new TextEncoder();
@@ -205,11 +252,7 @@ function saveData() {
 
 function getEmailConfig() {
   let saved = {};
-  try {
-    saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.EMAIL_CFG)) || {};
-  } catch (_) {
-    saved = {};
-  }
+  try { saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.EMAIL_CFG)) || {}; } catch (_) { saved = {}; }
   return {
     publicKey: (saved.publicKey || '').trim() || DEFAULT_EMAILJS_CFG.publicKey,
     serviceId: (saved.serviceId || '').trim() || DEFAULT_EMAILJS_CFG.serviceId,
@@ -218,30 +261,20 @@ function getEmailConfig() {
 }
 
 function getCachedInvDescriptions() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.INV_DESC)) || {};
-  } catch (_) {
-    return {};
-  }
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.INV_DESC)) || {}; } catch (_) { return {}; }
 }
 
 function setCachedInvDescription(code, desc) {
   if (!code) return;
   const map = getCachedInvDescriptions();
-  if (desc) {
-    map[code] = desc;
-  } else {
-    delete map[code];
-  }
+  if (desc) { map[code] = desc; } else { delete map[code]; }
   localStorage.setItem(STORAGE_KEYS.INV_DESC, JSON.stringify(map));
 }
 
 function nextUniqueCode(items, field, prefix, base) {
   const existing = new Set((items || []).map(item => item[field]).filter(Boolean));
   let num = base + (items ? items.length : 0);
-  while (existing.has(`${prefix}${num}`)) {
-    num++;
-  }
+  while (existing.has(`${prefix}${num}`)) num++;
   return `${prefix}${num}`;
 }
 
@@ -285,36 +318,31 @@ function mapPatientFromDb(row) {
     doctor: row.assigned_doctor ?? row.doctor ?? '',
     hospital: row.hospital_name ?? row.hospital ?? '',
     date: (row.visit_date ?? row.date ?? new Date().toISOString().split('T')[0]).toString().slice(0, 10),
-    status: row.status ?? 'Active'
+    status: row.status ?? 'Active',
+    ward: row.ward ?? '',
+    bed: row.bed ?? '',
+    diagnosis: row.diagnosis ?? '',
+    treatmentNotes: row.treatment_notes ?? row.treatmentNotes ?? '',
+    portalPassword: row.portal_password ?? row.portalPassword ?? ''
   };
 }
 
 function mapPatientToDb(p) {
   return {
-    mr_number: p.mrNumber,
-    full_name: p.name,
-    cnic_or_phone: p.cnic,
-    age: p.age,
-    gender: p.gender,
-    visit_type: p.visitType,
-    length_of_stay_days: p.stayDays,
-    department: p.department,
-    assigned_doctor: p.doctor,
-    hospital_name: p.hospital,
-    visit_date: p.date,
-    status: p.status
+    mr_number: p.mrNumber, full_name: p.name, cnic_or_phone: p.cnic,
+    age: p.age, gender: p.gender, visit_type: p.visitType,
+    length_of_stay_days: p.stayDays, department: p.department,
+    assigned_doctor: p.doctor, hospital_name: p.hospital,
+    visit_date: p.date, status: p.status
   };
 }
 
 function mapStaffFromDb(row) {
   const pkCol = Object.prototype.hasOwnProperty.call(row, 'staff_id') ? 'staff_id' : 'id';
   const dutyStatus = row.duty_status ?? row.dutyStatus;
-  const onDuty = typeof row.onDuty === 'boolean'
-    ? row.onDuty
-    : (dutyStatus ? dutyStatus !== 'Off Duty' : true);
+  const onDuty = typeof row.onDuty === 'boolean' ? row.onDuty : (dutyStatus ? dutyStatus !== 'Off Duty' : true);
   return {
-    id: row.staff_id ?? row.id,
-    _pkCol: pkCol,
+    id: row.staff_id ?? row.id, _pkCol: pkCol,
     staffId: row.staff_code ?? row.staffId ?? '',
     name: row.full_name ?? row.name ?? '',
     role: row.designation ?? row.role ?? '',
@@ -327,108 +355,42 @@ function mapStaffFromDb(row) {
 
 function mapStaffToDb(s) {
   return {
-    staff_code: s.staffId,
-    full_name: s.name,
-    designation: s.role,
-    specialization: s.specialization,
-    hospital_name: s.hospital,
-    contact_number: s.phone,
-    duty_status: s.onDuty === false ? 'Off Duty' : 'On Duty'
+    staff_code: s.staffId, full_name: s.name, designation: s.role,
+    specialization: s.specialization, hospital_name: s.hospital,
+    contact_number: s.phone, duty_status: s.onDuty === false ? 'Off Duty' : 'On Duty'
   };
 }
 
 function mapLabFromDb(row) {
   const pkCol = Object.prototype.hasOwnProperty.call(row, 'lab_id') ? 'lab_id' : 'id';
-  return {
-    id: row.lab_id ?? row.id,
-    _pkCol: pkCol,
-    testId: row.test_code ?? row.testId ?? '',
-    patient: row.patient_ref ?? row.patient ?? '',
-    testName: row.test_name ?? row.testName ?? '',
-    status: row.status ?? 'Pending Sample'
-  };
+  return { id: row.lab_id ?? row.id, _pkCol: pkCol, testId: row.test_code ?? row.testId ?? '', patient: row.patient_ref ?? row.patient ?? '', testName: row.test_name ?? row.testName ?? '', status: row.status ?? 'Pending Sample' };
 }
-
-function mapLabToDb(l) {
-  return {
-    test_code: l.testId,
-    patient_ref: l.patient,
-    test_name: l.testName,
-    status: l.status
-  };
-}
+function mapLabToDb(l) { return { test_code: l.testId, patient_ref: l.patient, test_name: l.testName, status: l.status }; }
 
 function mapRxFromDb(row) {
   const pkCol = Object.prototype.hasOwnProperty.call(row, 'rx_id') ? 'rx_id' : 'id';
-  return {
-    id: row.rx_id ?? row.id,
-    _pkCol: pkCol,
-    rxId: row.rx_code ?? row.rxId ?? '',
-    patient: row.patient_ref ?? row.patient ?? '',
-    medication: row.medication_dosage ?? row.medication ?? '',
-    status: row.status ?? 'Queued'
-  };
+  return { id: row.rx_id ?? row.id, _pkCol: pkCol, rxId: row.rx_code ?? row.rxId ?? '', patient: row.patient_ref ?? row.patient ?? '', medication: row.medication_dosage ?? row.medication ?? '', status: row.status ?? 'Queued' };
 }
-
-function mapRxToDb(r) {
-  return {
-    rx_code: r.rxId,
-    patient_ref: r.patient,
-    medication_dosage: r.medication,
-    status: r.status
-  };
-}
+function mapRxToDb(r) { return { rx_code: r.rxId, patient_ref: r.patient, medication_dosage: r.medication, status: r.status }; }
 
 function mapInventoryFromDb(row) {
   const pkCol = Object.prototype.hasOwnProperty.call(row, 'item_id') ? 'item_id' : 'id';
   const code = row.item_code ?? row.code ?? '';
   const cachedDesc = getCachedInvDescriptions()[code] || '';
-  return {
-    id: row.item_id ?? row.id,
-    _pkCol: pkCol,
-    code,
-    name: row.item_name ?? row.name ?? '',
-    category: row.category ?? 'Medicine',
-    description: row.description ?? cachedDesc,
-    qty: Number(row.quantity_in_stock ?? row.qty ?? 0),
-    reorderLevel: Number(row.reorder_threshold ?? row.reorderLevel ?? 20)
-  };
+  return { id: row.item_id ?? row.id, _pkCol: pkCol, code, name: row.item_name ?? row.name ?? '', category: row.category ?? 'Medicine', description: row.description ?? cachedDesc, qty: Number(row.quantity_in_stock ?? row.qty ?? 0), reorderLevel: Number(row.reorder_threshold ?? row.reorderLevel ?? 20) };
 }
-
 function mapInventoryToDb(i, includeDescription = true) {
-  const payload = {
-    item_code: i.code,
-    item_name: i.name,
-    category: i.category,
-    quantity_in_stock: i.qty,
-    reorder_threshold: i.reorderLevel
-  };
-  if (includeDescription) {
-    payload.description = i.description || '';
-  }
+  const payload = { item_code: i.code, item_name: i.name, category: i.category, quantity_in_stock: i.qty, reorder_threshold: i.reorderLevel };
+  if (includeDescription) payload.description = i.description || '';
   return payload;
 }
 
 function mapAnnouncementFromDb(row) {
   const pkCol = Object.prototype.hasOwnProperty.call(row, 'notice_id') ? 'notice_id' : 'id';
   const rawTs = row.created_at ?? row.timestamp;
-  return {
-    id: row.notice_id ?? row.id,
-    _pkCol: pkCol,
-    title: row.title ?? '',
-    body: row.body ?? '',
-    author: row.posted_by ?? row.author ?? 'Hospital Admin',
-    timestamp: rawTs ? new Date(rawTs).toLocaleString() : new Date().toLocaleString()
-  };
+  return { id: row.notice_id ?? row.id, _pkCol: pkCol, title: row.title ?? '', body: row.body ?? '', author: row.posted_by ?? row.author ?? 'Hospital Admin', timestamp: rawTs ? new Date(rawTs).toLocaleString() : new Date().toLocaleString() };
 }
-
-function mapAnnouncementToDb(a) {
-  return {
-    title: a.title,
-    body: a.body,
-    posted_by: a.author
-  };
-}
+function mapAnnouncementToDb(a) { return { title: a.title, body: a.body, posted_by: a.author }; }
 
 const COLLECTION_MAPPERS = {
   patients: { fromDb: mapPatientFromDb, toDb: mapPatientToDb },
@@ -441,58 +403,69 @@ const COLLECTION_MAPPERS = {
 
 function buildSessionUser(sbUser, fallback = {}) {
   const meta = (sbUser && sbUser.user_metadata) || {};
+  const email = (sbUser && sbUser.email) || fallback.email || '';
+  let role = meta.role || fallback.role || 'Doctor / Physician';
+  if (email.toLowerCase() === SUPER_ADMIN_EMAIL) role = 'Super Admin';
   return {
     id: (sbUser && sbUser.id) || fallback.id || ('USR-' + Date.now()),
     name: meta.name || fallback.name || (sbUser && sbUser.email ? sbUser.email.split('@')[0] : 'Staff Member'),
-    email: (sbUser && sbUser.email) || fallback.email || '',
-    role: normalizeRole(meta.role || fallback.role || 'Hospital Admin'),
+    email,
+    role: normalizeRole(role),
     hospital: meta.hospital || fallback.hospital || '',
     verified: true
   };
 }
 
 async function syncFromSupabase() {
-  if (!sb) {
-    isCloudSynced = false;
-    return false;
-  }
-
+  if (!sb) { isCloudSynced = false; return false; }
   try {
     const [patRes, staffRes, labRes, rxRes, invRes, annRes] = await Promise.all([
-      sb.from('patients').select('*'),
-      sb.from('staff_directory').select('*'),
-      sb.from('lab_orders').select('*'),
-      sb.from('prescriptions').select('*'),
-      sb.from('inventory').select('*'),
-      sb.from('announcements').select('*')
+      sb.from('patients').select('*'), sb.from('staff_directory').select('*'),
+      sb.from('lab_orders').select('*'), sb.from('prescriptions').select('*'),
+      sb.from('inventory').select('*'), sb.from('announcements').select('*')
     ]);
-
     const firstErr = patRes.error || staffRes.error || labRes.error || rxRes.error || invRes.error || annRes.error;
-    if (firstErr) {
-      console.warn('Supabase sync error:', firstErr.message);
-      isCloudSynced = false;
-      return false;
-    }
-
+    if (firstErr) { console.warn('Supabase sync error:', firstErr.message); isCloudSynced = false; return false; }
     const sortDesc = (arr) => arr.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+    appData.patients = sortDesc((patRes.data || []).map(mapPatientFromDb));
+    appData.staff = sortDesc((staffRes.data || []).map(mapStaffFromDb));
+    appData.labOrders = sortDesc((labRes.data || []).map(mapLabFromDb));
+    appData.prescriptions = sortDesc((rxRes.data || []).map(mapRxFromDb));
+    appData.inventory = sortDesc((invRes.data || []).map(mapInventoryFromDb));
+    appData.announcements = sortDesc((annRes.data || []).map(mapAnnouncementFromDb));
+    saveData(); isCloudSynced = true; return true;
+  } catch (err) { console.warn('Supabase unreachable:', err); isCloudSynced = false; return false; }
+}
 
-    appData = {
-      patients: sortDesc((patRes.data || []).map(mapPatientFromDb)),
-      staff: sortDesc((staffRes.data || []).map(mapStaffFromDb)),
-      labOrders: sortDesc((labRes.data || []).map(mapLabFromDb)),
-      prescriptions: sortDesc((rxRes.data || []).map(mapRxFromDb)),
-      inventory: sortDesc((invRes.data || []).map(mapInventoryFromDb)),
-      announcements: sortDesc((annRes.data || []).map(mapAnnouncementFromDb))
-    };
+/* ================= TOAST NOTIFICATION (auto-hide) ================= */
+function showStatusBanner(message, allowUndo = false) {
+  const banner = document.getElementById('toast-banner');
+  const msgEl = document.getElementById('toast-msg');
+  const undoBtn = document.getElementById('toast-undo-btn');
+  if (!banner || !msgEl) return;
 
-    saveData();
-    isCloudSynced = true;
-    return true;
-  } catch (err) {
-    console.warn('Supabase unreachable — using localStorage cache:', err);
-    isCloudSynced = false;
-    return false;
+  if (toastTimeout) clearTimeout(toastTimeout);
+  banner.classList.remove('hiding');
+
+  const modeLabel = isCloudSynced ? '☁️ Supabase' : '💾 Local';
+  msgEl.textContent = `${modeLabel} • ${message}`;
+
+  if (allowUndo && (lastDeletedSnapshot || lastDeletedRecord)) {
+    undoBtn.classList.remove('hidden');
+  } else {
+    undoBtn.classList.add('hidden');
   }
+
+  banner.classList.add('show');
+  toastTimeout = setTimeout(() => { hideToast(); }, 4000);
+}
+
+function hideToast() {
+  const banner = document.getElementById('toast-banner');
+  if (!banner) return;
+  if (toastTimeout) clearTimeout(toastTimeout);
+  banner.classList.add('hiding');
+  setTimeout(() => { banner.classList.remove('show', 'hiding'); }, 500);
 }
 
 /* ================= AUTHENTICATION & EMAILJS 6-DIGIT OTP ================= */
@@ -500,59 +473,38 @@ function switchAuthTab(tab) {
   const loginForm = document.getElementById('login-form');
   const regForm = document.getElementById('register-form');
   const verifyForm = document.getElementById('verify-form');
+  const ppForm = document.getElementById('patient-portal-form');
   const tabLogin = document.getElementById('tab-login');
   const tabReg = document.getElementById('tab-register');
+  const tabPP = document.getElementById('tab-patient-portal');
 
-  verifyForm.classList.add('hidden');
-  document.getElementById('login-error').classList.add('hidden');
-  document.getElementById('register-error').classList.add('hidden');
+  [loginForm, regForm, verifyForm, ppForm].forEach(f => f && f.classList.add('hidden'));
+  [tabLogin, tabReg, tabPP].forEach(t => { if (t) { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); } });
 
-  if (tab === 'login') {
-    loginForm.classList.remove('hidden');
-    regForm.classList.add('hidden');
-    tabLogin.classList.add('active');
-    tabReg.classList.remove('active');
-  } else {
-    loginForm.classList.add('hidden');
-    regForm.classList.remove('hidden');
-    tabLogin.classList.remove('active');
-    tabReg.classList.add('active');
-  }
+  document.querySelectorAll('.form-feedback.error').forEach(e => e.classList.add('hidden'));
+
+  if (tab === 'login') { loginForm.classList.remove('hidden'); tabLogin.classList.add('active'); }
+  else if (tab === 'register') { regForm.classList.remove('hidden'); tabReg.classList.add('active'); }
+  else if (tab === 'patient-portal') { ppForm.classList.remove('hidden'); tabPP.classList.add('active'); }
 }
 
 async function handleRegister(event) {
   event.preventDefault();
   const name = document.getElementById('reg-name').value.trim();
-  const role = normalizeRole(document.getElementById('reg-role').value);
+  const role = document.getElementById('reg-role').value;
   const hospital = document.getElementById('reg-hospital').value.trim();
   const email = document.getElementById('reg-email').value.trim().toLowerCase();
   const password = document.getElementById('reg-password').value;
   const confirmPassword = document.getElementById('reg-confirm-password').value;
+  const requestAdmin = document.getElementById('reg-admin-request').checked;
   const errBox = document.getElementById('register-error');
   errBox.classList.add('hidden');
 
-  if (password.length < 6) {
-    errBox.textContent = 'Password must be at least 6 characters long.';
-    errBox.classList.remove('hidden');
-    return;
-  }
+  if (password.length < 6) { errBox.textContent = 'Password must be at least 6 characters long.'; errBox.classList.remove('hidden'); return; }
+  if (password !== confirmPassword) { errBox.textContent = 'Passwords do not match.'; errBox.classList.remove('hidden'); return; }
 
-  if (password !== confirmPassword) {
-    errBox.textContent = 'Passwords do not match. Please enter the exact same password in both fields.';
-    errBox.classList.remove('hidden');
-    return;
-  }
-
-  // Generate 6-digit OTP and hold registration data in memory until verified
   const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-  pendingVerificationUser = {
-    name,
-    role,
-    hospital,
-    email,
-    password,
-    otpCode
-  };
+  pendingVerificationUser = { name, role, hospital, email, password, otpCode, requestAdmin };
 
   const emailCfg = getEmailConfig();
   const demoOtpBox = document.getElementById('demo-otp-box');
@@ -561,12 +513,7 @@ async function handleRegister(event) {
   if (emailCfg.publicKey && emailCfg.serviceId && emailCfg.templateId && window.emailjs) {
     try {
       emailjs.init(emailCfg.publicKey);
-      await emailjs.send(emailCfg.serviceId, emailCfg.templateId, {
-        to_name: name,
-        to_email: email,
-        otp_code: otpCode,
-        hospital_name: hospital
-      });
+      await emailjs.send(emailCfg.serviceId, emailCfg.templateId, { to_name: name, to_email: email, otp_code: otpCode, hospital_name: hospital });
       demoOtpBox.textContent = 'Verification email dispatched via EmailJS. Check your inbox.';
     } catch (e) {
       console.warn('EmailJS dispatch failed:', e);
@@ -589,85 +536,63 @@ async function handleVerifyOTP(event) {
   errBox.classList.add('hidden');
 
   if (!pendingVerificationUser || entered !== pendingVerificationUser.otpCode) {
-    errBox.textContent = 'Invalid 6-digit code. Please check the code and try again.';
-    errBox.classList.remove('hidden');
-    return;
+    errBox.textContent = 'Invalid 6-digit code.'; errBox.classList.remove('hidden'); return;
   }
 
-  const { name, role, hospital, email, password } = pendingVerificationUser;
+  const { name, role, hospital, email, password, requestAdmin } = pendingVerificationUser;
 
   if (sb) {
     try {
-      const { data, error } = await sb.auth.signUp({
-        email,
-        password,
-        options: {
-          data: { name, role, hospital }
-        }
-      });
-
-      if (error) {
-        errBox.textContent = error.message || 'Unable to register account in Supabase.';
-        errBox.classList.remove('hidden');
-        return;
-      }
-
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { name, role, hospital } } });
+      if (error) { errBox.textContent = error.message; errBox.classList.remove('hidden'); return; }
       if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        errBox.textContent = 'An account already exists for this email. Please Sign In.';
-        errBox.classList.remove('hidden');
-        return;
+        errBox.textContent = 'An account already exists for this email. Please Sign In.'; errBox.classList.remove('hidden'); return;
       }
-
       let activeUser = data && data.user;
       if (data && !data.session) {
         const signInRes = await sb.auth.signInWithPassword({ email, password });
         if (signInRes.error) {
           errBox.textContent = signInRes.error.message.includes('Email not confirmed')
-            ? 'Account created, but Supabase Email Confirmation is enabled. Confirm via email link or disable "Confirm email" in Supabase Auth settings, then Sign In.'
+            ? 'Account created but Supabase Email Confirmation is enabled. Confirm via email link or disable it, then Sign In.'
             : signInRes.error.message;
-          errBox.classList.remove('hidden');
-          return;
+          errBox.classList.remove('hidden'); return;
         }
         activeUser = signInRes.data.user;
       }
-
       const sessionUser = buildSessionUser(activeUser, { name, role, hospital, email });
       localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionUser));
       pendingVerificationUser = null;
+
+      if (requestAdmin) {
+        appData.roleRequests.push({ id: Date.now(), email, name, currentRole: role, requestedRole: 'Hospital Admin', status: 'Pending', date: new Date().toISOString().split('T')[0] });
+        saveData();
+      }
+
       await initAuthenticatedApp();
       showStatusBanner('Account verified via EmailJS and registered in Supabase!', false);
       return;
-    } catch (err) {
-      console.warn('Supabase signUp unreachable, falling back to localStorage:', err);
-    }
+    } catch (err) { console.warn('Supabase signUp unreachable, falling back:', err); }
   }
 
-  // Offline localStorage fallback
   const passwordHash = await hashPassword(password);
-  const localUser = {
-    id: 'USR-' + Date.now(),
-    name,
-    role,
-    hospital,
-    email,
-    passwordHash,
-    verified: true
-  };
+  const localUser = { id: 'USR-' + Date.now(), name, role, hospital, email, passwordHash, verified: true };
   let users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
   users = users.filter(u => u.email !== email);
   users.push(localUser);
   localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
   localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(localUser));
 
+  if (requestAdmin) {
+    appData.roleRequests.push({ id: Date.now(), email, name, currentRole: role, requestedRole: 'Hospital Admin', status: 'Pending', date: new Date().toISOString().split('T')[0] });
+    saveData();
+  }
+
   pendingVerificationUser = null;
   await initAuthenticatedApp();
   showStatusBanner('Account verified and saved locally (offline mode).', false);
 }
 
-function cancelVerification() {
-  pendingVerificationUser = null;
-  switchAuthTab('register');
-}
+function cancelVerification() { pendingVerificationUser = null; switchAuthTab('register'); }
 
 async function handleLogin(event) {
   event.preventDefault();
@@ -679,57 +604,149 @@ async function handleLogin(event) {
   if (sb) {
     try {
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) {
-        errBox.textContent = error.message || 'Incorrect email or password.';
-        errBox.classList.remove('hidden');
-        return;
-      }
-
+      if (error) { errBox.textContent = error.message || 'Incorrect email or password.'; errBox.classList.remove('hidden'); return; }
       const sessionUser = buildSessionUser(data.user, { email });
       localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionUser));
       await initAuthenticatedApp();
       showStatusBanner(`Signed in as ${sessionUser.name} (${sessionUser.role})`, false);
       return;
-    } catch (err) {
-      console.warn('Supabase login unreachable, falling back to localStorage:', err);
-    }
+    } catch (err) { console.warn('Supabase login unreachable:', err); }
   }
 
-  // Offline localStorage fallback
   const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
   const passwordHash = await hashPassword(password);
   const matched = users.find(u => u.email === email && u.passwordHash === passwordHash);
-
-  if (!matched) {
-    errBox.textContent = 'Incorrect email or password. If you have not created an account yet, click "Create Account".';
-    errBox.classList.remove('hidden');
-    return;
-  }
-
-  if (!matched.verified) {
-    errBox.textContent = 'Your account is pending OTP verification. Please register again to verify.';
-    errBox.classList.remove('hidden');
-    return;
-  }
-
+  if (!matched) { errBox.textContent = 'Incorrect email or password.'; errBox.classList.remove('hidden'); return; }
+  if (!matched.verified) { errBox.textContent = 'Account pending OTP verification.'; errBox.classList.remove('hidden'); return; }
   matched.role = normalizeRole(matched.role);
+  if (email === SUPER_ADMIN_EMAIL) matched.role = 'Super Admin';
   localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(matched));
   await initAuthenticatedApp();
   showStatusBanner(`Signed in as ${matched.name} (${matched.role})`, false);
 }
 
+/* ================= PATIENT PORTAL LOGIN ================= */
+async function handlePatientPortalLogin(event) {
+  event.preventDefault();
+  const mr = document.getElementById('pp-mr').value.trim();
+  const pw = document.getElementById('pp-password').value.trim();
+  const errBox = document.getElementById('pp-error');
+  errBox.classList.add('hidden');
+
+  if (sb) { try { await syncFromSupabase(); } catch (_) {} }
+  const patient = appData.patients.find(p => p.mrNumber === mr && p.portalPassword && p.portalPassword === pw);
+  if (!patient) { errBox.textContent = 'Invalid MR Number or Patient Password. Contact your doctor.'; errBox.classList.remove('hidden'); return; }
+
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('patient-portal-shell').classList.remove('hidden');
+  document.getElementById('pp-user-label').textContent = `${patient.name} (${patient.mrNumber})`;
+  renderPatientPortal(patient);
+}
+
+function logoutPatientPortal() {
+  document.getElementById('patient-portal-shell').classList.add('hidden');
+  document.getElementById('auth-screen').classList.remove('hidden');
+}
+
+function renderPatientPortal(patient) {
+  const myLabs = appData.labOrders.filter(l => l.patient.includes(patient.mrNumber) || l.patient.includes(patient.name));
+  const myRx = appData.prescriptions.filter(r => r.patient.includes(patient.mrNumber) || r.patient.includes(patient.name));
+  const container = document.getElementById('patient-portal-content');
+  container.innerHTML = `
+    <h2 style="color:var(--primary-blue); margin-bottom:16px;">My Health & Grievance Portal</h2>
+    <div class="patient-portal-card">
+      <h3>Patient Information</h3>
+      <p><strong>Name:</strong> ${patient.name} &nbsp; <strong>MR#:</strong> ${patient.mrNumber} &nbsp; <strong>Age:</strong> ${patient.age}y / ${patient.gender}</p>
+      <p><strong>Visit Type:</strong> ${patient.visitType} &nbsp; <strong>Department:</strong> ${patient.department}</p>
+      <p><strong>Assigned Doctor:</strong> ${patient.doctor} &nbsp; <strong>Ward/Bed:</strong> ${patient.ward || 'N/A'} ${patient.bed || ''}</p>
+      <p><strong>Clinical Status:</strong> <span class="status-pill status-info">${patient.status}</span></p>
+      <p><strong>Diagnosis:</strong> ${patient.diagnosis || 'Not yet documented'}</p>
+      <p><strong>Treatment Notes:</strong> ${patient.treatmentNotes || 'None'}</p>
+    </div>
+    <div class="patient-portal-card">
+      <h3>My Lab Test Results</h3>
+      ${myLabs.length === 0 ? '<p style="color:var(--text-secondary);">No lab tests ordered.</p>' :
+        '<table class="data-table" style="width:100%;"><thead><tr><th>Test ID</th><th>Test Name</th><th>Status</th></tr></thead><tbody>' +
+        myLabs.map(l => `<tr><td>${l.testId}</td><td>${l.testName}</td><td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td></tr>`).join('') +
+        '</tbody></table>'}
+    </div>
+    <div class="patient-portal-card">
+      <h3>My Medications (Prescriptions)</h3>
+      ${myRx.length === 0 ? '<p style="color:var(--text-secondary);">No prescriptions issued.</p>' :
+        '<table class="data-table" style="width:100%;"><thead><tr><th>Rx ID</th><th>Medicine & Dosage</th><th>Status</th></tr></thead><tbody>' +
+        myRx.map(r => `<tr><td>${r.rxId}</td><td>${r.medication}</td><td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td></tr>`).join('') +
+        '</tbody></table>'}
+    </div>
+    <div class="patient-portal-card">
+      <h3>Submit a Patient Complaint / Feedback</h3>
+      <form onsubmit="submitPatientComplaint(event, '${patient.mrNumber}')">
+        <div class="form-group"><label for="pc-domain">Complaint Domain</label>
+          <select id="pc-domain" required onchange="updateComplaintCategories()">
+            <option value="Clinical Care and Safety">Clinical Care and Safety</option>
+            <option value="Communication and Staff Interactions">Communication and Staff Interactions</option>
+            <option value="Hospital Operations and Billing">Hospital Operations and Billing</option>
+            <option value="Environment and Comfort">Environment and Comfort</option>
+          </select>
+        </div>
+        <div class="form-group"><label for="pc-category">Specific Issue</label><select id="pc-category" required></select></div>
+        <div class="form-group"><label for="pc-details">Details</label><textarea id="pc-details" rows="3" placeholder="Describe your complaint or feedback..." required></textarea></div>
+        <button type="submit" class="btn btn-primary">Submit Complaint</button>
+      </form>
+    </div>
+  `;
+  updateComplaintCategories();
+}
+
+const COMPLAINT_CATEGORIES = {
+  'Clinical Care and Safety': ['Delayed or missed care', 'Treatment or medication errors', 'Inadequate pain or symptom management', 'Poor follow-up or discharge planning'],
+  'Communication and Staff Interactions': ['Unclear communication', 'Lack of involvement in decisions', 'Unprofessional or insensitive behavior'],
+  'Hospital Operations and Billing': ['Billing and cost disputes', 'Scheduling and access problems', 'Lost belongings or records', 'Bribery or corruption'],
+  'Environment and Comfort': ['Cleanliness and hygiene', 'Noise and sleep disruption', 'Lack of basic orientation']
+};
+
+function updateComplaintCategories() {
+  const domain = document.getElementById('pc-domain');
+  const catSelect = document.getElementById('pc-category');
+  if (!domain || !catSelect) return;
+  const cats = COMPLAINT_CATEGORIES[domain.value] || [];
+  catSelect.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
+}
+
+function submitPatientComplaint(event, mrNumber) {
+  event.preventDefault();
+  const complaint = {
+    id: Date.now(),
+    mrNumber,
+    domain: document.getElementById('pc-domain').value,
+    category: document.getElementById('pc-category').value,
+    details: document.getElementById('pc-details').value.trim(),
+    status: 'Open',
+    adminRemarks: '',
+    date: new Date().toISOString().split('T')[0]
+  };
+  appData.patientComplaints.unshift(complaint);
+  saveData();
+  document.getElementById('pc-details').value = '';
+  alert('Your complaint has been submitted. The hospital administration will review it.');
+}
+
+/* ================= FORGOT PASSWORD ================= */
+function submitForgotPassword(event) {
+  event.preventDefault();
+  const email = document.getElementById('fp-email').value.trim().toLowerCase();
+  const reason = document.getElementById('fp-reason').value.trim();
+  appData.passwordResetRequests.push({ id: Date.now(), email, reason, status: 'Pending', date: new Date().toISOString().split('T')[0] });
+  saveData();
+  closeModal('forgot-password-modal');
+  alert('Password reset request submitted. An Admin will reset your password and email you the new credentials.');
+}
+
 async function handleLogout() {
-  if (sb) {
-    try {
-      await sb.auth.signOut();
-    } catch (err) {
-      console.warn('Supabase signOut error:', err);
-    }
-  }
+  if (sb) { try { await sb.auth.signOut(); } catch (err) { console.warn('Supabase signOut error:', err); } }
   localStorage.removeItem(STORAGE_KEYS.SESSION);
   document.getElementById('app-shell').classList.add('hidden');
-  document.getElementById('status-bar').classList.add('hidden');
   document.getElementById('auth-screen').classList.remove('hidden');
+  closeSidebar();
 }
 
 /* ================= ROLE-BASED ACCESS CONTROL APPLICATION ================= */
@@ -739,12 +756,12 @@ function toggleElementVisibility(el, isVisible) {
 }
 
 function applyRoleConstraints(user) {
-  const role = normalizeRole(user.role);
-  const policy = getRolePolicy(role);
+  let role = normalizeRole(user.role);
+  if (user.email && user.email.toLowerCase() === SUPER_ADMIN_EMAIL) role = 'Super Admin';
+  const policy = ROLE_POLICIES[role] || getRolePolicy(role);
   currentRolePolicy = policy;
   const perms = policy.permissions;
 
-  // Dashboard Role Workspace Banner
   const banner = document.getElementById('role-workspace-banner');
   if (banner) {
     document.getElementById('role-banner-badge').textContent = policy.banner.badge;
@@ -754,21 +771,15 @@ function applyRoleConstraints(user) {
     banner.classList.remove('hidden');
   }
 
-  // Filter Sidebar Navigation Links
   document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
     const view = btn.getAttribute('data-view');
-    const allowed = policy.views.includes(view);
-    btn.classList.toggle('hidden', !allowed);
+    btn.classList.toggle('hidden', !policy.views.includes(view));
   });
 
-  // Ensure user isn't stuck on a restricted view
   const activeSec = document.querySelector('.view-section:not(.hidden)');
   const activeView = activeSec ? activeSec.id.replace('view-', '') : 'dashboard';
-  if (!policy.views.includes(activeView)) {
-    navigateTo('dashboard');
-  }
+  if (!policy.views.includes(activeView)) navigateTo('dashboard');
 
-  // Toggle Action Buttons & Cards
   toggleElementVisibility(document.getElementById('btn-dash-register-patient'), policy.views.includes('patients') && perms.addPatient);
   toggleElementVisibility(document.getElementById('btn-open-patient-modal'), perms.addPatient);
   toggleElementVisibility(document.getElementById('btn-open-staff-modal'), perms.addStaff);
@@ -778,35 +789,55 @@ function applyRoleConstraints(user) {
   toggleElementVisibility(document.getElementById('btn-open-announcement-modal'), perms.postAnnouncement);
   toggleElementVisibility(document.getElementById('emailjs-settings-card'), perms.manageEmailSettings);
 
-  // Prioritize Pharmacy panel for Pharmacist role
   const clinicalGrid = document.getElementById('clinical-grid');
-  if (clinicalGrid) {
-    clinicalGrid.classList.toggle('prioritize-pharmacy', perms.prioritizeClinical === 'pharmacy');
+  if (clinicalGrid) clinicalGrid.classList.toggle('prioritize-pharmacy', perms.prioritizeClinical === 'pharmacy');
+
+  // Super Admin badge
+  const saBadge = document.getElementById('sa-pending-badge');
+  if (saBadge && role === 'Super Admin') {
+    const pendingCount = (appData.roleRequests || []).filter(r => r.status === 'Pending').length +
+      (appData.passwordResetRequests || []).filter(r => r.status === 'Pending').length;
+    if (pendingCount > 0) { saBadge.textContent = pendingCount; saBadge.classList.remove('hidden'); }
+    else saBadge.classList.add('hidden');
   }
+
+  renderBottomNav(policy);
+}
+
+/* ================= MOBILE BOTTOM NAV ================= */
+function renderBottomNav(policy) {
+  const nav = document.getElementById('bottom-nav');
+  if (!nav) return;
+  const tabs = [
+    { view: 'dashboard', label: 'Dashboard', icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>' },
+    { view: 'patients', label: 'Patients', icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>' },
+    { view: 'clinical', label: 'Lab & Rx', icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6v4l3 7v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5l3-7V3z"/></svg>' },
+    { view: 'requisitions', label: 'Requisitions', icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>' },
+    { view: 'settings', label: 'More', icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>' }
+  ];
+  nav.innerHTML = tabs.filter(t => policy.views.includes(t.view)).slice(0, 5).map(t =>
+    `<button onclick="navigateTo('${t.view}')" data-bnav="${t.view}">${t.icon}<span>${t.label}</span></button>`
+  ).join('');
 }
 
 /* ================= APP INITIALIZATION & NAVIGATION ================= */
 async function initAuthenticatedApp() {
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (!session) return;
-
   session.role = normalizeRole(session.role);
+  if (session.email && session.email.toLowerCase() === SUPER_ADMIN_EMAIL) session.role = 'Super Admin';
 
   document.getElementById('auth-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
-  document.getElementById('status-bar').classList.remove('hidden');
 
-  // Populate Header & Settings Profile
   document.getElementById('user-display-name').textContent = session.name;
   document.getElementById('user-display-role').textContent = session.role;
   document.getElementById('user-avatar').textContent = session.name.charAt(0).toUpperCase();
-
   document.getElementById('set-name').textContent = session.name;
   document.getElementById('set-email').textContent = session.email;
   document.getElementById('set-role').textContent = session.role;
   document.getElementById('set-hospital').textContent = session.hospital;
 
-  // Pre-fill hospital inputs with user's assigned hospital
   document.getElementById('p-hospital').value = session.hospital;
   document.getElementById('s-hospital').value = session.hospital;
 
@@ -819,18 +850,11 @@ async function initAuthenticatedApp() {
 
   const synced = await syncFromSupabase();
   renderAll();
-  showStatusBanner(
-    synced
-      ? 'Synced with Supabase Cloud Database.'
-      : 'Offline mode active — showing locally cached records.',
-    false
-  );
+  showStatusBanner(synced ? 'Synced with Supabase Cloud Database.' : 'Offline mode — showing locally cached records.', false);
 }
 
 function navigateTo(viewId) {
-  if (currentRolePolicy && !currentRolePolicy.views.includes(viewId)) {
-    viewId = 'dashboard';
-  }
+  if (currentRolePolicy && !currentRolePolicy.views.includes(viewId)) viewId = 'dashboard';
   document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
   const target = document.getElementById(`view-${viewId}`);
   if (target) target.classList.remove('hidden');
@@ -839,22 +863,31 @@ function navigateTo(viewId) {
   const activeNav = document.querySelector(`.nav-item[data-view="${viewId}"]`);
   if (activeNav) activeNav.classList.add('active');
 
+  // Bottom nav active state
+  document.querySelectorAll('.bottom-nav button').forEach(b => b.classList.remove('active'));
+  const bnav = document.querySelector(`.bottom-nav button[data-bnav="${viewId}"]`);
+  if (bnav) bnav.classList.add('active');
+
   const titles = {
-    dashboard: 'Hospital Management Dashboard',
-    patients: 'Patient Registration & OPD Queue',
-    staff: 'Hospital Staff & Doctors Directory',
-    clinical: 'Laboratory & Pharmacy Management',
-    inventory: 'Central Medical Inventory',
-    announcements: 'Hospital Notice Board',
-    reports: 'Reports & Data Export',
-    settings: 'System & Account Settings'
+    dashboard: 'Hospital Management Dashboard', patients: 'Patient Registration & OPD Queue',
+    staff: 'Hospital Staff & Doctors Directory', clinical: 'Laboratory & Pharmacy Management',
+    inventory: 'Central Medical Inventory', requisitions: 'Staff Requisitions & Requests',
+    announcements: 'Hospital Notice Board', reports: 'Reports & Data Export',
+    superadmin: 'Super Admin Governance Console', settings: 'System & Account Settings'
   };
   document.getElementById('page-title').textContent = titles[viewId] || 'SEHAT ERP';
-  document.querySelector('.sidebar').classList.remove('open');
+  closeSidebar();
+
+  if (viewId === 'superadmin') renderSuperAdminConsole();
 }
 
 function toggleSidebar() {
   document.querySelector('.sidebar').classList.toggle('open');
+  document.querySelector('.sidebar-backdrop').classList.toggle('show');
+}
+function closeSidebar() {
+  document.querySelector('.sidebar').classList.remove('open');
+  document.querySelector('.sidebar-backdrop').classList.remove('show');
 }
 
 function toggleDarkMode() {
@@ -865,28 +898,16 @@ function toggleDarkMode() {
   refreshDashboard();
 }
 
-/* ================= MODALS, PRESETS & STATUS FEEDBACK ================= */
-function openModal(id) {
-  document.getElementById(id).classList.remove('hidden');
-}
-
-function closeModal(id) {
-  document.getElementById(id).classList.add('hidden');
-}
-
-function openHCIModal() {
-  openModal('hci-modal');
-}
+/* ================= MODALS, PRESETS & CLINICAL STATUS ================= */
+function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+function openHCIModal() { openModal('hci-modal'); }
 
 function applyLabPreset(testName) {
   const input = document.getElementById('l-test');
   const select = document.getElementById('l-test-preset');
-  if (input && testName) {
-    input.value = testName;
-  }
-  if (select && testName) {
-    select.value = testName;
-  }
+  if (input && testName) input.value = testName;
+  if (select && testName) select.value = testName;
   document.querySelectorAll('#lab-preset-chips .preset-chip').forEach(chip => {
     const matches = testName && chip.getAttribute('onclick')?.includes(testName);
     chip.classList.toggle('active', Boolean(matches));
@@ -896,135 +917,111 @@ function applyLabPreset(testName) {
 function toggleStayInput() {
   const visitType = document.getElementById('p-visit-type').value;
   const stayInput = document.getElementById('p-stay');
-  if (visitType === 'Inpatient') {
-    stayInput.disabled = false;
-    if (Number(stayInput.value) === 0) stayInput.value = 1;
-  } else {
-    stayInput.value = 0;
-    stayInput.disabled = true;
-  }
+  if (visitType === 'Inpatient') { stayInput.disabled = false; if (Number(stayInput.value) === 0) stayInput.value = 1; }
+  else { stayInput.value = 0; stayInput.disabled = true; }
 }
 
-function showStatusBanner(message, allowUndo = false) {
-  const bar = document.getElementById('status-bar');
-  const msgEl = document.getElementById('status-message');
-  const timeEl = document.getElementById('status-timestamp');
-  const undoBtn = document.getElementById('undo-btn');
+let selectedClinicalStatus = '';
+function selectClinicalStatus(el) {
+  document.querySelectorAll('#cs-status-grid .clinical-status-opt').forEach(o => o.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedClinicalStatus = el.getAttribute('data-val');
+}
 
-  msgEl.textContent = message;
-  const now = new Date();
-  const modeLabel = isCloudSynced ? 'Supabase Cloud' : 'Local Cache';
-  timeEl.textContent = `${modeLabel} • Refreshed at ${now.toLocaleDateString()} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+function openClinicalStatusModal(patientId) {
+  const p = appData.patients.find(x => x.id === patientId);
+  if (!p) return;
+  document.getElementById('cs-patient-id').value = patientId;
+  document.getElementById('cs-ward').value = p.ward || 'OPD-General';
+  document.getElementById('cs-bed').value = p.bed || '';
+  document.getElementById('cs-diagnosis').value = p.diagnosis || '';
+  document.getElementById('cs-notes').value = p.treatmentNotes || '';
+  selectedClinicalStatus = p.status || 'Active (OPD)';
+  document.querySelectorAll('#cs-status-grid .clinical-status-opt').forEach(o => {
+    o.classList.toggle('selected', o.getAttribute('data-val') === selectedClinicalStatus);
+  });
+  openModal('clinical-status-modal');
+}
 
-  if (allowUndo && (lastDeletedSnapshot || lastDeletedRecord)) {
-    undoBtn.classList.remove('hidden');
-  } else {
-    undoBtn.classList.add('hidden');
+async function saveClinicalStatus(event) {
+  event.preventDefault();
+  const id = Number(document.getElementById('cs-patient-id').value);
+  const p = appData.patients.find(x => x.id === id);
+  if (!p) return;
+  p.status = selectedClinicalStatus || p.status;
+  p.ward = document.getElementById('cs-ward').value;
+  p.bed = document.getElementById('cs-bed').value;
+  p.diagnosis = document.getElementById('cs-diagnosis').value.trim();
+  p.treatmentNotes = document.getElementById('cs-notes').value.trim();
+
+  if (sb) {
+    try {
+      const pkCol = p._pkCol || 'patient_id';
+      await sb.from('patients').update({ status: p.status }).eq(pkCol, id);
+    } catch (_) {}
   }
-  bar.classList.remove('hidden');
+  saveData(); closeModal('clinical-status-modal'); renderAll();
+  showStatusBanner(`Updated ${p.mrNumber} clinical status to ${p.status}.`, false);
 }
 
 async function undoLastAction() {
   if (!lastDeletedSnapshot && !lastDeletedRecord) return;
-
   if (sb && lastDeletedRecord) {
     const { collection, table, item } = lastDeletedRecord;
     const mapper = COLLECTION_MAPPERS[collection];
     try {
-      let { data, error } = await sb
-        .from(table)
-        .insert(mapper.toDb(item))
-        .select()
-        .single();
-
+      let { data, error } = await sb.from(table).insert(mapper.toDb(item)).select().single();
       if (error && collection === 'inventory' && error.message && error.message.toLowerCase().includes('description')) {
-        const retry = await sb
-          .from(table)
-          .insert(mapInventoryToDb(item, false))
-          .select()
-          .single();
-        data = retry.data;
-        error = retry.error;
+        const retry = await sb.from(table).insert(mapInventoryToDb(item, false)).select().single();
+        data = retry.data; error = retry.error;
       }
-
-      if (error) {
-        showStatusBanner(`Undo failed: ${error.message}`, false);
-        return;
-      }
+      if (error) { showStatusBanner(`Undo failed: ${error.message}`, false); return; }
       appData[collection].unshift(mapper.fromDb(data));
-      lastDeletedRecord = null;
-      lastDeletedSnapshot = null;
-      saveData();
-      renderAll();
-      showStatusBanner('Previous record restored to Supabase via Undo.', false);
-      return;
-    } catch (err) {
-      console.warn('Supabase Undo fallback to local:', err);
-    }
+      lastDeletedRecord = null; lastDeletedSnapshot = null;
+      saveData(); renderAll(); showStatusBanner('Record restored via Undo.', false); return;
+    } catch (err) { console.warn('Supabase Undo fallback:', err); }
   }
-
   if (lastDeletedSnapshot) {
     appData = JSON.parse(lastDeletedSnapshot);
-    lastDeletedSnapshot = null;
-    lastDeletedRecord = null;
-    saveData();
-    renderAll();
-    showStatusBanner('Previous record restored via Undo.', false);
+    lastDeletedSnapshot = null; lastDeletedRecord = null;
+    saveData(); renderAll(); showStatusBanner('Record restored via Undo.', false);
   }
 }
 
-/* ================= CRUD OPERATIONS (SUPABASE CLOUD + LOCAL FALLBACK) ================= */
+/* ================= CRUD OPERATIONS ================= */
 async function savePatient(event) {
   event.preventDefault();
   if (!currentRolePolicy.permissions.addPatient) return;
   const form = event.target;
   const mrNumber = nextUniqueCode(appData.patients, 'mrNumber', 'MR-', 1001);
+  const portalPassword = document.getElementById('p-portal-password').value.trim();
   const draft = {
-    mrNumber,
-    name: document.getElementById('p-name').value.trim(),
-    cnic: document.getElementById('p-cnic').value.trim(),
-    age: Number(document.getElementById('p-age').value),
-    gender: document.getElementById('p-gender').value,
-    visitType: document.getElementById('p-visit-type').value,
+    mrNumber, name: document.getElementById('p-name').value.trim(),
+    cnic: document.getElementById('p-cnic').value.trim(), age: Number(document.getElementById('p-age').value),
+    gender: document.getElementById('p-gender').value, visitType: document.getElementById('p-visit-type').value,
     stayDays: Number(document.getElementById('p-stay').value) || 0,
-    department: document.getElementById('p-dept').value,
-    doctor: document.getElementById('p-doctor').value.trim(),
+    department: document.getElementById('p-dept').value, doctor: document.getElementById('p-doctor').value.trim(),
     hospital: document.getElementById('p-hospital').value.trim(),
-    date: new Date().toISOString().split('T')[0],
-    status: 'Active'
+    date: new Date().toISOString().split('T')[0], status: 'Active',
+    ward: '', bed: '', diagnosis: '', treatmentNotes: '', portalPassword
   };
 
   let newPatient = null;
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('patients')
-        .insert(mapPatientToDb(draft))
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error saving patient: ${error.message}`, false);
-        return;
-      }
+      const { data, error } = await sb.from('patients').insert(mapPatientToDb(draft)).select().single();
+      if (error) { showStatusBanner(`Supabase error: ${error.message}`, false); return; }
       newPatient = mapPatientFromDb(data);
+      newPatient.portalPassword = portalPassword;
       isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase savePatient offline fallback:', err);
-    }
+    } catch (err) { console.warn('Supabase savePatient offline:', err); }
   }
-
-  if (!newPatient) {
-    newPatient = { id: Date.now(), ...draft };
-  }
-
+  if (!newPatient) newPatient = { id: Date.now(), ...draft };
   appData.patients.unshift(newPatient);
-  saveData();
-  form.reset();
+  saveData(); form.reset();
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (session && session.hospital) document.getElementById('p-hospital').value = session.hospital;
-  toggleStayInput();
-  closeModal('patient-modal');
-  renderAll();
+  toggleStayInput(); closeModal('patient-modal'); renderAll();
   showStatusBanner(`Registered patient ${newPatient.name} (${newPatient.mrNumber}).`, false);
 }
 
@@ -1032,78 +1029,38 @@ async function togglePatientStatus(id) {
   if (!currentRolePolicy.permissions.editPatient) return;
   const p = appData.patients.find(item => item.id === id);
   if (!p) return;
+  if (currentRolePolicy.permissions.manageClinicalStatus) { openClinicalStatusModal(id); return; }
   const nextStatus = p.status === 'Active' ? 'Discharged' : 'Active';
-
   if (sb) {
     try {
       const pkCol = p._pkCol || 'patient_id';
-      const { data, error } = await sb
-        .from('patients')
-        .update({ status: nextStatus })
-        .eq(pkCol, id)
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error updating patient: ${error.message}`, false);
-        return;
-      }
-      Object.assign(p, mapPatientFromDb(data));
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase togglePatientStatus offline fallback:', err);
-      p.status = nextStatus;
-    }
-  } else {
-    p.status = nextStatus;
-  }
-
-  saveData();
-  renderAll();
-  showStatusBanner(`Updated ${p.mrNumber} status to ${p.status}.`, false);
+      const { data, error } = await sb.from('patients').update({ status: nextStatus }).eq(pkCol, id).select().single();
+      if (error) { showStatusBanner(`Error: ${error.message}`, false); return; }
+      Object.assign(p, mapPatientFromDb(data)); isCloudSynced = true;
+    } catch (err) { p.status = nextStatus; }
+  } else p.status = nextStatus;
+  saveData(); renderAll(); showStatusBanner(`Updated ${p.mrNumber} to ${p.status}.`, false);
 }
 
 async function deleteRecord(collection, id, label) {
   const perms = currentRolePolicy.permissions;
-  const deletePermMap = {
-    patients: perms.deletePatient,
-    staff: perms.deleteStaff,
-    labOrders: perms.deleteLab,
-    prescriptions: perms.deleteRx,
-    inventory: perms.deleteInventory,
-    announcements: perms.deleteAnnouncement
-  };
-  if (!deletePermMap[collection]) {
-    showStatusBanner('Your assigned role does not have permission to delete this record.', false);
-    return;
-  }
-
+  const deletePermMap = { patients: perms.deletePatient, staff: perms.deleteStaff, labOrders: perms.deleteLab, prescriptions: perms.deleteRx, inventory: perms.deleteInventory, announcements: perms.deleteAnnouncement };
+  if (!deletePermMap[collection]) { showStatusBanner('Your role does not have delete permission.', false); return; }
   const snapshotBefore = JSON.stringify(appData);
   const removedItem = appData[collection].find(item => item.id === id);
   const meta = COLLECTION_TABLES[collection];
-
   if (sb && meta) {
     try {
       const pkCol = (removedItem && removedItem._pkCol) || meta.pk;
-      const { error } = await sb
-        .from(meta.table)
-        .delete()
-        .eq(pkCol, id);
-      if (error) {
-        showStatusBanner(`Supabase error removing ${label}: ${error.message}`, false);
-        return;
-      }
+      const { error } = await sb.from(meta.table).delete().eq(pkCol, id);
+      if (error) { showStatusBanner(`Error removing ${label}: ${error.message}`, false); return; }
       isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase deleteRecord offline fallback:', err);
-    }
+    } catch (err) { console.warn('Delete offline fallback:', err); }
   }
-
   lastDeletedSnapshot = snapshotBefore;
   lastDeletedRecord = removedItem && meta ? { collection, table: meta.table, item: removedItem } : null;
   appData[collection] = appData[collection].filter(item => item.id !== id);
-  saveData();
-  renderAll();
-  showStatusBanner(`Removed ${label}. Click Undo to restore.`, true);
+  saveData(); renderAll(); showStatusBanner(`Removed ${label}. Click Undo to restore.`, true);
 }
 
 async function saveStaff(event) {
@@ -1111,47 +1068,21 @@ async function saveStaff(event) {
   if (!currentRolePolicy.permissions.addStaff) return;
   const form = event.target;
   const staffId = nextUniqueCode(appData.staff, 'staffId', 'STF-', 101);
-  const draft = {
-    staffId,
-    name: document.getElementById('s-name').value.trim(),
-    role: document.getElementById('s-role').value,
-    specialization: document.getElementById('s-spec').value,
-    hospital: document.getElementById('s-hospital').value.trim(),
-    phone: document.getElementById('s-phone').value.trim(),
-    onDuty: true
-  };
-
+  const draft = { staffId, name: document.getElementById('s-name').value.trim(), role: document.getElementById('s-role').value, specialization: document.getElementById('s-spec').value, hospital: document.getElementById('s-hospital').value.trim(), phone: document.getElementById('s-phone').value.trim(), onDuty: true };
   let staffMember = null;
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('staff_directory')
-        .insert(mapStaffToDb(draft))
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error adding staff: ${error.message}`, false);
-        return;
-      }
-      staffMember = mapStaffFromDb(data);
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase saveStaff offline fallback:', err);
-    }
+      const { data, error } = await sb.from('staff_directory').insert(mapStaffToDb(draft)).select().single();
+      if (error) { showStatusBanner(`Error adding staff: ${error.message}`, false); return; }
+      staffMember = mapStaffFromDb(data); isCloudSynced = true;
+    } catch (err) { console.warn('saveStaff offline:', err); }
   }
-
-  if (!staffMember) {
-    staffMember = { id: Date.now(), ...draft };
-  }
-
-  appData.staff.unshift(staffMember);
-  saveData();
-  form.reset();
+  if (!staffMember) staffMember = { id: Date.now(), ...draft };
+  appData.staff.unshift(staffMember); saveData(); form.reset();
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (session && session.hospital) document.getElementById('s-hospital').value = session.hospital;
-  closeModal('staff-modal');
-  renderAll();
-  showStatusBanner(`Added ${staffMember.name} (${staffMember.role}) to directory.`, false);
+  closeModal('staff-modal'); renderAll();
+  showStatusBanner(`Added ${staffMember.name} to directory.`, false);
 }
 
 async function saveLabOrder(event) {
@@ -1159,43 +1090,19 @@ async function saveLabOrder(event) {
   if (!currentRolePolicy.permissions.addLab) return;
   const form = event.target;
   const testId = nextUniqueCode(appData.labOrders, 'testId', 'LAB-', 501);
-  const draft = {
-    testId,
-    patient: document.getElementById('l-patient').value.trim(),
-    testName: document.getElementById('l-test').value.trim(),
-    status: 'Pending Sample'
-  };
-
+  const draft = { testId, patient: document.getElementById('l-patient').value.trim(), testName: document.getElementById('l-test').value.trim(), status: 'Pending Sample' };
   let order = null;
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('lab_orders')
-        .insert(mapLabToDb(draft))
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error creating lab order: ${error.message}`, false);
-        return;
-      }
-      order = mapLabFromDb(data);
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase saveLabOrder offline fallback:', err);
-    }
+      const { data, error } = await sb.from('lab_orders').insert(mapLabToDb(draft)).select().single();
+      if (error) { showStatusBanner(`Error creating lab order: ${error.message}`, false); return; }
+      order = mapLabFromDb(data); isCloudSynced = true;
+    } catch (err) { console.warn('saveLabOrder offline:', err); }
   }
-
-  if (!order) {
-    order = { id: Date.now(), ...draft };
-  }
-
-  appData.labOrders.unshift(order);
-  saveData();
-  form.reset();
+  if (!order) order = { id: Date.now(), ...draft };
+  appData.labOrders.unshift(order); saveData(); form.reset();
   document.querySelectorAll('#lab-preset-chips .preset-chip').forEach(c => c.classList.remove('active'));
-  closeModal('lab-modal');
-  renderAll();
-  showStatusBanner(`Lab order ${order.testId} created.`, false);
+  closeModal('lab-modal'); renderAll(); showStatusBanner(`Lab order ${order.testId} created.`, false);
 }
 
 async function advanceLabStatus(id) {
@@ -1203,33 +1110,15 @@ async function advanceLabStatus(id) {
   const item = appData.labOrders.find(x => x.id === id);
   if (!item) return;
   const nextStatus = item.status === 'Pending Sample' ? 'Result Ready' : 'Pending Sample';
-
   if (sb) {
     try {
       const pkCol = item._pkCol || 'lab_id';
-      const { data, error } = await sb
-        .from('lab_orders')
-        .update({ status: nextStatus })
-        .eq(pkCol, id)
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error updating lab order: ${error.message}`, false);
-        return;
-      }
-      Object.assign(item, mapLabFromDb(data));
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase advanceLabStatus offline fallback:', err);
-      item.status = nextStatus;
-    }
-  } else {
-    item.status = nextStatus;
-  }
-
-  saveData();
-  renderAll();
-  showStatusBanner(`Lab test ${item.testId} marked as ${item.status}.`, false);
+      const { data, error } = await sb.from('lab_orders').update({ status: nextStatus }).eq(pkCol, id).select().single();
+      if (error) { showStatusBanner(`Error: ${error.message}`, false); return; }
+      Object.assign(item, mapLabFromDb(data)); isCloudSynced = true;
+    } catch (err) { item.status = nextStatus; }
+  } else item.status = nextStatus;
+  saveData(); renderAll(); showStatusBanner(`Lab test ${item.testId} → ${item.status}.`, false);
 }
 
 async function savePrescription(event) {
@@ -1237,42 +1126,18 @@ async function savePrescription(event) {
   if (!currentRolePolicy.permissions.addRx) return;
   const form = event.target;
   const rxId = nextUniqueCode(appData.prescriptions, 'rxId', 'RX-', 301);
-  const draft = {
-    rxId,
-    patient: document.getElementById('rx-patient').value.trim(),
-    medication: document.getElementById('rx-med').value.trim(),
-    status: 'Queued'
-  };
-
+  const draft = { rxId, patient: document.getElementById('rx-patient').value.trim(), medication: document.getElementById('rx-med').value.trim(), status: 'Queued' };
   let rx = null;
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('prescriptions')
-        .insert(mapRxToDb(draft))
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error issuing prescription: ${error.message}`, false);
-        return;
-      }
-      rx = mapRxFromDb(data);
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase savePrescription offline fallback:', err);
-    }
+      const { data, error } = await sb.from('prescriptions').insert(mapRxToDb(draft)).select().single();
+      if (error) { showStatusBanner(`Error: ${error.message}`, false); return; }
+      rx = mapRxFromDb(data); isCloudSynced = true;
+    } catch (err) { console.warn('savePrescription offline:', err); }
   }
-
-  if (!rx) {
-    rx = { id: Date.now(), ...draft };
-  }
-
-  appData.prescriptions.unshift(rx);
-  saveData();
-  form.reset();
-  closeModal('rx-modal');
-  renderAll();
-  showStatusBanner(`Prescription ${rx.rxId} queued for pharmacy.`, false);
+  if (!rx) rx = { id: Date.now(), ...draft };
+  appData.prescriptions.unshift(rx); saveData(); form.reset(); closeModal('rx-modal'); renderAll();
+  showStatusBanner(`Prescription ${rx.rxId} queued.`, false);
 }
 
 async function dispensePrescription(id) {
@@ -1280,33 +1145,15 @@ async function dispensePrescription(id) {
   const item = appData.prescriptions.find(x => x.id === id);
   if (!item) return;
   const nextStatus = item.status === 'Queued' ? 'Dispensed' : 'Queued';
-
   if (sb) {
     try {
       const pkCol = item._pkCol || 'rx_id';
-      const { data, error } = await sb
-        .from('prescriptions')
-        .update({ status: nextStatus })
-        .eq(pkCol, id)
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error updating prescription: ${error.message}`, false);
-        return;
-      }
-      Object.assign(item, mapRxFromDb(data));
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase dispensePrescription offline fallback:', err);
-      item.status = nextStatus;
-    }
-  } else {
-    item.status = nextStatus;
-  }
-
-  saveData();
-  renderAll();
-  showStatusBanner(`Prescription ${item.rxId} updated to ${item.status}.`, false);
+      const { data, error } = await sb.from('prescriptions').update({ status: nextStatus }).eq(pkCol, id).select().single();
+      if (error) { showStatusBanner(`Error: ${error.message}`, false); return; }
+      Object.assign(item, mapRxFromDb(data)); isCloudSynced = true;
+    } catch (err) { item.status = nextStatus; }
+  } else item.status = nextStatus;
+  saveData(); renderAll(); showStatusBanner(`Prescription ${item.rxId} → ${item.status}.`, false);
 }
 
 async function saveInventory(event) {
@@ -1314,57 +1161,22 @@ async function saveInventory(event) {
   if (!currentRolePolicy.permissions.addInventory) return;
   const form = event.target;
   const code = nextUniqueCode(appData.inventory, 'code', 'INV-', 201);
-  const draft = {
-    code,
-    name: document.getElementById('i-name').value.trim(),
-    category: document.getElementById('i-cat').value,
-    description: document.getElementById('i-description').value.trim(),
-    qty: Number(document.getElementById('i-qty').value),
-    reorderLevel: Number(document.getElementById('i-reorder').value)
-  };
-
+  const draft = { code, name: document.getElementById('i-name').value.trim(), category: document.getElementById('i-cat').value, description: document.getElementById('i-description').value.trim(), qty: Number(document.getElementById('i-qty').value), reorderLevel: Number(document.getElementById('i-reorder').value) };
   setCachedInvDescription(code, draft.description);
-
   let item = null;
   if (sb) {
     try {
-      let { data, error } = await sb
-        .from('inventory')
-        .insert(mapInventoryToDb(draft, true))
-        .select()
-        .single();
-
+      let { data, error } = await sb.from('inventory').insert(mapInventoryToDb(draft, true)).select().single();
       if (error && error.message && error.message.toLowerCase().includes('description')) {
-        const retry = await sb
-          .from('inventory')
-          .insert(mapInventoryToDb(draft, false))
-          .select()
-          .single();
-        data = retry.data;
-        error = retry.error;
+        const retry = await sb.from('inventory').insert(mapInventoryToDb(draft, false)).select().single();
+        data = retry.data; error = retry.error;
       }
-
-      if (error) {
-        showStatusBanner(`Supabase error adding inventory: ${error.message}`, false);
-        return;
-      }
-      item = mapInventoryFromDb(data);
-      if (!item.description) item.description = draft.description;
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase saveInventory offline fallback:', err);
-    }
+      if (error) { showStatusBanner(`Error: ${error.message}`, false); return; }
+      item = mapInventoryFromDb(data); if (!item.description) item.description = draft.description; isCloudSynced = true;
+    } catch (err) { console.warn('saveInventory offline:', err); }
   }
-
-  if (!item) {
-    item = { id: Date.now(), ...draft };
-  }
-
-  appData.inventory.unshift(item);
-  saveData();
-  form.reset();
-  closeModal('inv-modal');
-  renderAll();
+  if (!item) item = { id: Date.now(), ...draft };
+  appData.inventory.unshift(item); saveData(); form.reset(); closeModal('inv-modal'); renderAll();
   showStatusBanner(`Added ${item.name} to inventory.`, false);
 }
 
@@ -1372,37 +1184,18 @@ async function adjustStock(id, delta) {
   const perms = currentRolePolicy.permissions;
   if (delta > 0 && !perms.restockInventory) return;
   if (delta < 0 && !perms.dispenseInventory) return;
-
   const item = appData.inventory.find(x => x.id === id);
   if (!item) return;
   const nextQty = Math.max(0, item.qty + delta);
-
   if (sb) {
     try {
       const pkCol = item._pkCol || 'item_id';
-      const { data, error } = await sb
-        .from('inventory')
-        .update({ quantity_in_stock: nextQty })
-        .eq(pkCol, id)
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error updating stock: ${error.message}`, false);
-        return;
-      }
-      Object.assign(item, mapInventoryFromDb(data));
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase adjustStock offline fallback:', err);
-      item.qty = nextQty;
-    }
-  } else {
-    item.qty = nextQty;
-  }
-
-  saveData();
-  renderAll();
-  showStatusBanner(`Updated ${item.name} stock to ${item.qty}.`, false);
+      const { data, error } = await sb.from('inventory').update({ quantity_in_stock: nextQty }).eq(pkCol, id).select().single();
+      if (error) { showStatusBanner(`Error: ${error.message}`, false); return; }
+      Object.assign(item, mapInventoryFromDb(data)); isCloudSynced = true;
+    } catch (err) { item.qty = nextQty; }
+  } else item.qty = nextQty;
+  saveData(); renderAll(); showStatusBanner(`${item.name} stock → ${item.qty}.`, false);
 }
 
 async function saveAnnouncement(event) {
@@ -1410,57 +1203,248 @@ async function saveAnnouncement(event) {
   if (!currentRolePolicy.permissions.postAnnouncement) return;
   const form = event.target;
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
-  const draft = {
-    title: document.getElementById('a-title').value.trim(),
-    body: document.getElementById('a-body').value.trim(),
-    author: session ? `${session.name} (${session.role})` : 'Hospital Admin'
-  };
-
+  const draft = { title: document.getElementById('a-title').value.trim(), body: document.getElementById('a-body').value.trim(), author: session ? `${session.name} (${session.role})` : 'Hospital Admin' };
   let notice = null;
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('announcements')
-        .insert(mapAnnouncementToDb(draft))
-        .select()
-        .single();
-      if (error) {
-        showStatusBanner(`Supabase error posting announcement: ${error.message}`, false);
-        return;
-      }
-      notice = mapAnnouncementFromDb(data);
-      isCloudSynced = true;
-    } catch (err) {
-      console.warn('Supabase saveAnnouncement offline fallback:', err);
-    }
+      const { data, error } = await sb.from('announcements').insert(mapAnnouncementToDb(draft)).select().single();
+      if (error) { showStatusBanner(`Error: ${error.message}`, false); return; }
+      notice = mapAnnouncementFromDb(data); isCloudSynced = true;
+    } catch (err) { console.warn('saveAnnouncement offline:', err); }
+  }
+  if (!notice) notice = { id: Date.now(), ...draft, timestamp: new Date().toLocaleString() };
+  appData.announcements.unshift(notice); saveData(); form.reset(); closeModal('announcement-modal'); renderAll();
+  showStatusBanner('Announcement published.', false);
+}
+
+/* ================= REQUISITIONS ================= */
+function saveRequisition(event) {
+  event.preventDefault();
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
+  const req = {
+    id: Date.now(),
+    reqId: 'REQ-' + (appData.requisitions.length + 1001),
+    category: document.getElementById('req-category').value,
+    description: document.getElementById('req-desc').value.trim(),
+    cost: Number(document.getElementById('req-cost').value) || 0,
+    priority: document.getElementById('req-priority').value,
+    submittedBy: session ? session.name : 'Staff',
+    status: 'Pending',
+    date: new Date().toISOString().split('T')[0]
+  };
+  appData.requisitions.unshift(req); saveData();
+  event.target.reset(); closeModal('requisition-modal'); renderAll();
+  showStatusBanner(`Requisition ${req.reqId} submitted.`, false);
+}
+
+function renderRequisitionsTable() {
+  const tbody = document.getElementById('requisitions-table-body');
+  if (!tbody) return;
+  if (appData.requisitions.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-secondary);">No requisitions submitted yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = appData.requisitions.map(r => {
+    const statusClass = r.status === 'Approved' ? 'status-ok' : r.status === 'Rejected' ? 'status-danger' : 'status-warn';
+    return `<tr><td><strong>${r.reqId}</strong></td><td>${r.category}</td><td>${r.description.substring(0, 60)}${r.description.length > 60 ? '...' : ''}</td><td>PKR ${r.cost.toLocaleString()}</td><td><span class="status-pill ${r.priority === 'Critical' ? 'status-danger' : r.priority === 'Urgent' ? 'status-warn' : 'status-info'}">${r.priority}</span></td><td>${r.submittedBy}</td><td><span class="status-pill ${statusClass}">${r.status}</span></td></tr>`;
+  }).join('');
+}
+
+/* ================= SUPER ADMIN CONSOLE ================= */
+function switchSATab(tabId) {
+  document.querySelectorAll('.sa-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.sa-tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(tabId).classList.add('active');
+  event.target.classList.add('active');
+  renderSuperAdminConsole();
+}
+
+function renderSuperAdminConsole() {
+  renderSAUsers(); renderSARoles(); renderSAPasswords(); renderSAFinance(); renderSAGrievance();
+}
+
+function renderSAUsers() {
+  const panel = document.getElementById('sa-users');
+  if (!panel) return;
+  panel.innerHTML = `
+    <div class="panel-card">
+      <h3 style="margin-bottom:14px;">Provision New Staff User</h3>
+      <form onsubmit="provisionUser(event)">
+        <div class="form-row">
+          <div class="form-group"><label>Full Name</label><input type="text" id="prov-name" required /></div>
+          <div class="form-group"><label>Email</label><input type="email" id="prov-email" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Role</label><select id="prov-role"><option value="Doctor / Physician">Doctor / Physician</option><option value="Nurse / Triage">Nurse / Triage</option><option value="Lab Technologist">Lab Technologist</option><option value="Pharmacist">Pharmacist</option><option value="Inventory / Store Manager">Inventory / Store Manager</option><option value="Hospital Admin">Hospital Admin</option></select></div>
+          <div class="form-group"><label>Facility</label><input type="text" id="prov-hospital" value="DHQ Hospital Haripur" /></div>
+        </div>
+        <div class="form-group"><label>Temporary Password</label><input type="text" id="prov-password" value="Sehat@2026" /></div>
+        <button type="submit" class="btn btn-primary">Create User & Email Credentials</button>
+      </form>
+    </div>`;
+}
+
+async function provisionUser(event) {
+  event.preventDefault();
+  const name = document.getElementById('prov-name').value.trim();
+  const email = document.getElementById('prov-email').value.trim().toLowerCase();
+  const role = document.getElementById('prov-role').value;
+  const hospital = document.getElementById('prov-hospital').value.trim();
+  const password = document.getElementById('prov-password').value;
+
+  if (sb) {
+    try {
+      const { error } = await sb.auth.signUp({ email, password, options: { data: { name, role, hospital } } });
+      if (error) { showStatusBanner(`Error creating user: ${error.message}`, false); return; }
+    } catch (err) { console.warn('Provision user offline:', err); }
   }
 
-  if (!notice) {
-    notice = {
-      id: Date.now(),
-      ...draft,
-      timestamp: new Date().toLocaleString()
-    };
+  // Email credentials
+  const emailCfg = getEmailConfig();
+  if (emailCfg.publicKey && window.emailjs) {
+    try {
+      emailjs.init(emailCfg.publicKey);
+      await emailjs.send(emailCfg.serviceId, emailCfg.templateId, {
+        to_name: name, to_email: email,
+        hospital_name: 'SEHAT ERP Account Provisioned',
+        otp_code: `Your login: Email: ${email} | Password: ${password}`
+      });
+    } catch (e) { console.warn('Email credentials failed:', e); }
   }
 
-  appData.announcements.unshift(notice);
+  event.target.reset();
+  showStatusBanner(`User ${name} (${role}) provisioned and credentials emailed.`, false);
+}
+
+function renderSARoles() {
+  const panel = document.getElementById('sa-roles');
+  if (!panel) return;
+  const pending = (appData.roleRequests || []).filter(r => r.status === 'Pending');
+  panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Pending Admin Role Requests (${pending.length})</h3>` +
+    (pending.length === 0 ? '<p style="color:var(--text-secondary);">No pending admin requests.</p>' :
+    '<table class="data-table" style="width:100%;"><thead><tr><th>Name</th><th>Email</th><th>Current Role</th><th>Requested</th><th>Date</th><th>Action</th></tr></thead><tbody>' +
+    pending.map(r => `<tr><td>${r.name}</td><td>${r.email}</td><td>${r.currentRole}</td><td>${r.requestedRole}</td><td>${r.date}</td><td><button class="btn-approve" onclick="approveRoleRequest(${r.id})">Approve</button> <button class="btn-reject" onclick="rejectRoleRequest(${r.id})">Reject</button></td></tr>`).join('') +
+    '</tbody></table>') + '</div>';
+}
+
+function approveRoleRequest(id) {
+  const req = appData.roleRequests.find(r => r.id === id);
+  if (req) { req.status = 'Approved'; saveData(); renderSuperAdminConsole(); showStatusBanner(`Approved admin access for ${req.name}.`, false); }
+}
+function rejectRoleRequest(id) {
+  const req = appData.roleRequests.find(r => r.id === id);
+  if (req) { req.status = 'Rejected'; saveData(); renderSuperAdminConsole(); showStatusBanner(`Rejected admin request from ${req.name}.`, false); }
+}
+
+function renderSAPasswords() {
+  const panel = document.getElementById('sa-passwords');
+  if (!panel) return;
+  const pending = (appData.passwordResetRequests || []).filter(r => r.status === 'Pending');
+  panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Password Reset Queue (${pending.length})</h3>` +
+    (pending.length === 0 ? '<p style="color:var(--text-secondary);">No pending password reset requests.</p>' :
+    '<table class="data-table" style="width:100%;"><thead><tr><th>Email</th><th>Reason</th><th>Date</th><th>New Password</th><th>Action</th></tr></thead><tbody>' +
+    pending.map(r => `<tr><td>${r.email}</td><td>${r.reason}</td><td>${r.date}</td><td><input type="text" id="newpw-${r.id}" value="Sehat@Reset2026" style="width:140px;" /></td><td><button class="btn-approve" onclick="resetPassword(${r.id})">Reset & Email</button></td></tr>`).join('') +
+    '</tbody></table>') + '</div>';
+}
+
+async function resetPassword(id) {
+  const req = appData.passwordResetRequests.find(r => r.id === id);
+  if (!req) return;
+  const newPw = document.getElementById(`newpw-${id}`).value.trim() || 'Sehat@Reset2026';
+  req.status = 'Completed';
   saveData();
-  form.reset();
-  closeModal('announcement-modal');
-  renderAll();
-  showStatusBanner('Announcement published to hospital notice board.', false);
+
+  const emailCfg = getEmailConfig();
+  if (emailCfg.publicKey && window.emailjs) {
+    try {
+      emailjs.init(emailCfg.publicKey);
+      await emailjs.send(emailCfg.serviceId, emailCfg.templateId, {
+        to_name: req.email.split('@')[0], to_email: req.email,
+        hospital_name: 'SEHAT ERP Password Reset',
+        otp_code: newPw
+      });
+    } catch (e) { console.warn('Password email failed:', e); }
+  }
+
+  renderSuperAdminConsole();
+  showStatusBanner(`Password reset for ${req.email} and new credentials emailed.`, false);
+}
+
+function renderSAFinance() {
+  const panel = document.getElementById('sa-finance');
+  if (!panel) return;
+  const reqs = appData.requisitions || [];
+  const groups = {};
+  reqs.forEach(r => { if (!groups[r.category]) groups[r.category] = []; groups[r.category].push(r); });
+
+  let html = '<div class="panel-card"><h3 style="margin-bottom:14px;">Financial & Departmental Approvals</h3>';
+  html += '<button class="btn btn-secondary btn-sm" onclick="exportApprovedFinancialCSV()" style="margin-bottom:14px;">📥 Download Approved Financial Summary (CSV)</button>';
+  for (const [cat, items] of Object.entries(groups)) {
+    html += `<h4 style="margin:14px 0 6px; color:var(--primary-blue);">${cat} (${items.length})</h4>`;
+    html += '<table class="data-table" style="width:100%;"><thead><tr><th>Req ID</th><th>Description</th><th>Cost (PKR)</th><th>Priority</th><th>By</th><th>Status</th><th>Action</th></tr></thead><tbody>';
+    items.forEach(r => {
+      const sc = r.status === 'Approved' ? 'status-ok' : r.status === 'Rejected' ? 'status-danger' : 'status-warn';
+      const actions = r.status === 'Pending' ? `<button class="btn-approve" onclick="approveReq(${r.id})">Approve</button> <button class="btn-reject" onclick="rejectReq(${r.id})">Reject</button>` : '<span style="color:var(--text-muted);">Done</span>';
+      html += `<tr><td>${r.reqId}</td><td>${r.description.substring(0, 50)}</td><td>PKR ${r.cost.toLocaleString()}</td><td>${r.priority}</td><td>${r.submittedBy}</td><td><span class="status-pill ${sc}">${r.status}</span></td><td>${actions}</td></tr>`;
+    });
+    html += '</tbody></table>';
+  }
+  if (Object.keys(groups).length === 0) html += '<p style="color:var(--text-secondary);">No requisitions submitted yet.</p>';
+  html += '</div>';
+  panel.innerHTML = html;
+}
+
+function approveReq(id) {
+  const r = appData.requisitions.find(x => x.id === id);
+  if (r) { r.status = 'Approved'; saveData(); renderSuperAdminConsole(); showStatusBanner(`Requisition ${r.reqId} approved.`, false); }
+}
+function rejectReq(id) {
+  const r = appData.requisitions.find(x => x.id === id);
+  if (r) { r.status = 'Rejected'; saveData(); renderSuperAdminConsole(); showStatusBanner(`Requisition ${r.reqId} rejected.`, false); }
+}
+
+function exportApprovedFinancialCSV() {
+  const approved = (appData.requisitions || []).filter(r => r.status === 'Approved');
+  if (approved.length === 0) { showStatusBanner('No approved requisitions to export.', false); return; }
+  const headers = ['Req_ID', 'Category', 'Description', 'Cost_PKR', 'Priority', 'Submitted_By', 'Date'];
+  const rows = approved.map(r => [r.reqId, r.category, r.description, r.cost, r.priority, r.submittedBy, r.date]);
+  const total = approved.reduce((s, r) => s + r.cost, 0);
+  rows.push(['', '', 'TOTAL', total, '', '', '']);
+  const csv = [headers.join(','), ...rows.map(r => r.map(v => `"${v}"`).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `SEHAT_Approved_Financial_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  showStatusBanner('Exported approved financial summary to CSV.', false);
+}
+
+function renderSAGrievance() {
+  const panel = document.getElementById('sa-grievance');
+  if (!panel) return;
+  const complaints = appData.patientComplaints || [];
+  panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Patient Grievance & Quality Audit (${complaints.length})</h3>` +
+    (complaints.length === 0 ? '<p style="color:var(--text-secondary);">No patient complaints filed.</p>' :
+    '<table class="data-table" style="width:100%;"><thead><tr><th>MR#</th><th>Domain</th><th>Issue</th><th>Details</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
+    complaints.map(c => {
+      const sc = c.status === 'Resolved' ? 'status-ok' : c.status === 'Under Investigation' ? 'status-warn' : 'status-info';
+      const nextStatuses = ['Open', 'Under Investigation', 'Resolved'].filter(s => s !== c.status);
+      return `<tr><td>${c.mrNumber}</td><td>${c.domain}</td><td>${c.category}</td><td>${c.details.substring(0, 40)}...</td><td><span class="status-pill ${sc}">${c.status}</span></td><td>${nextStatuses.map(s => `<button class="btn btn-sm btn-secondary" onclick="updateComplaintStatus(${c.id}, '${s}')" style="margin:2px;">${s}</button>`).join('')}</td></tr>`;
+    }).join('') +
+    '</tbody></table>') + '</div>';
+}
+
+function updateComplaintStatus(id, newStatus) {
+  const c = appData.patientComplaints.find(x => x.id === id);
+  if (c) { c.status = newStatus; saveData(); renderSuperAdminConsole(); showStatusBanner(`Complaint status → ${newStatus}.`, false); }
 }
 
 /* ================= RENDERING TABLES, FILTERS & CHARTS ================= */
 function renderAll() {
   populateDynamicDropdowns();
-  renderPatientsTable();
-  renderStaffTable();
-  renderClinicalTables();
-  renderInventoryTable();
-  renderAnnouncements();
-  updateReportCounters();
-  refreshDashboard();
+  renderPatientsTable(); renderStaffTable(); renderClinicalTables();
+  renderInventoryTable(); renderAnnouncements(); renderRequisitionsTable();
+  updateReportCounters(); refreshDashboard();
 }
 
 function populateDynamicDropdowns() {
@@ -1469,21 +1453,13 @@ function populateDynamicDropdowns() {
   const docDatalist = document.getElementById('doctors-datalist');
   const patDatalist = document.getElementById('patients-datalist');
 
-  const hospitals = [...new Set([
-    ...appData.staff.map(s => s.hospital),
-    ...appData.patients.map(p => p.hospital)
-  ].filter(Boolean))];
+  const hospitals = [...new Set([...appData.staff.map(s => s.hospital), ...appData.patients.map(p => p.hospital)].filter(Boolean))];
+  const doctors = appData.staff.filter(s => isDoctorStaff(s)).map(d => d.name);
 
-  const doctors = appData.staff.filter(s => s.role === 'Doctor').map(d => d.name);
-
-  hospSelect.innerHTML = '<option value="All">All Facilities</option>' +
-    hospitals.map(h => `<option value="${h}">${h}</option>`).join('');
-
-  docSelect.innerHTML = '<option value="All">All Doctors</option>' +
-    doctors.map(d => `<option value="${d}">${d}</option>`).join('');
-
-  docDatalist.innerHTML = doctors.map(d => `<option value="${d}">`).join('');
-  patDatalist.innerHTML = appData.patients.map(p => `<option value="${p.mrNumber} - ${p.name}">`).join('');
+  if (hospSelect) hospSelect.innerHTML = '<option value="All">All Facilities</option>' + hospitals.map(h => `<option value="${h}">${h}</option>`).join('');
+  if (docSelect) docSelect.innerHTML = '<option value="All">All Doctors</option>' + doctors.map(d => `<option value="${d}">${d}</option>`).join('');
+  if (docDatalist) docDatalist.innerHTML = doctors.map(d => `<option value="${d}">`).join('');
+  if (patDatalist) patDatalist.innerHTML = appData.patients.map(p => `<option value="${p.mrNumber} - ${p.name}">`).join('');
 }
 
 function refreshDashboard() {
@@ -1492,8 +1468,9 @@ function refreshDashboard() {
   const fSpec = document.getElementById('filter-spec').value;
   const fDate = document.getElementById('filter-date').value;
 
+  // Doctor count: use improved keyword detection
   const filteredDoctors = appData.staff.filter(s =>
-    s.role === 'Doctor' &&
+    isDoctorStaff(s) &&
     (fHosp === 'All' || s.hospital === fHosp) &&
     (fSpec === 'All' || s.specialization === fSpec)
   );
@@ -1506,33 +1483,22 @@ function refreshDashboard() {
   );
 
   document.getElementById('kpi-doctors').textContent = filteredDoctors.length;
-  const femaleCount = filteredPatients.filter(p => p.gender === 'F').length;
-  const maleCount = filteredPatients.filter(p => p.gender === 'M').length;
-  document.getElementById('kpi-patients-f').textContent = femaleCount;
-  document.getElementById('kpi-patients-m').textContent = maleCount;
+  document.getElementById('kpi-patients-f').textContent = filteredPatients.filter(p => p.gender === 'F').length;
+  document.getElementById('kpi-patients-m').textContent = filteredPatients.filter(p => p.gender === 'M').length;
 
   const inpatients = filteredPatients.filter(p => p.visitType === 'Inpatient');
-  const avgStay = inpatients.length
-    ? Math.round(inpatients.reduce((acc, p) => acc + p.stayDays, 0) / inpatients.length)
-    : 0;
+  const avgStay = inpatients.length ? Math.round(inpatients.reduce((acc, p) => acc + p.stayDays, 0) / inpatients.length) : 0;
   document.getElementById('kpi-stay').textContent = `${avgStay} days`;
-  document.getElementById('kpi-admitted').textContent = String(inpatients.filter(p => p.status === 'Active').length).padStart(2, '0');
+  document.getElementById('kpi-admitted').textContent = String(inpatients.filter(p => p.status !== 'Discharged').length).padStart(2, '0');
 
   const apptList = document.getElementById('dashboard-appointments-list');
   if (filteredPatients.length === 0) {
-    apptList.innerHTML = `
-      <div class="empty-state">
-        <p>No appointments scheduled yet.</p>
-        <span>Use <strong>Patients &amp; OPD</strong> to register incoming patients.</span>
-      </div>`;
+    apptList.innerHTML = '<div class="empty-state"><p>No appointments scheduled yet.</p><span>Use <strong>Patients &amp; OPD</strong> to register patients.</span></div>';
   } else {
     apptList.innerHTML = filteredPatients.slice(0, 5).map(p => `
       <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--border-color);">
-        <div>
-          <strong>${p.name}</strong> <span style="color:var(--text-secondary); font-size:0.8rem;">(${p.mrNumber})</span>
-          <div style="font-size:0.78rem; color:var(--text-secondary);">${p.department} &bull; ${p.doctor}</div>
-        </div>
-        <span class="status-pill ${p.status === 'Active' ? 'status-info' : 'status-ok'}">${p.visitType}</span>
+        <div><strong>${p.name}</strong> <span style="color:var(--text-secondary); font-size:0.8rem;">(${p.mrNumber})</span><div style="font-size:0.78rem; color:var(--text-secondary);">${p.department} &bull; ${p.doctor}</div></div>
+        <span class="status-pill ${p.status === 'Active' || p.status === 'Active (OPD)' ? 'status-info' : 'status-ok'}">${p.visitType}</span>
       </div>
     `).join('');
   }
@@ -1540,75 +1506,29 @@ function refreshDashboard() {
   const specContainer = document.getElementById('specialization-bars');
   const specs = ['General Medicine', 'Cardiology', 'Pediatrics', 'Orthopedics', 'Gynecology', 'Emergency'];
   if (filteredPatients.length === 0) {
-    specContainer.innerHTML = `
-      <div class="empty-state">
-        <p>No specialization data recorded.</p>
-        <span>Add doctors and patients to generate live department distribution.</span>
-      </div>`;
+    specContainer.innerHTML = '<div class="empty-state"><p>No specialization data.</p></div>';
   } else {
     const maxCount = Math.max(1, ...specs.map(sp => filteredPatients.filter(p => p.department === sp).length));
     specContainer.innerHTML = specs.map(sp => {
       const inC = filteredPatients.filter(p => p.department === sp && p.visitType === 'Inpatient').length;
       const outC = filteredPatients.filter(p => p.department === sp && p.visitType === 'Outpatient').length;
-      const inPct = (inC / maxCount) * 100;
-      const outPct = (outC / maxCount) * 100;
-      return `
-        <div class="spec-bar-item">
-          <div class="spec-bar-header">
-            <span>${sp}</span>
-            <span>${inC + outC} patients</span>
-          </div>
-          <div class="spec-bar-track">
-            <div class="spec-fill-in" style="width:${inPct}%"></div>
-            <div class="spec-fill-out" style="width:${outPct}%"></div>
-          </div>
-        </div>`;
+      return `<div class="spec-bar-item"><div class="spec-bar-header"><span>${sp}</span><span>${inC + outC}</span></div><div class="spec-bar-track"><div class="spec-fill-in" style="width:${(inC / maxCount) * 100}%"></div><div class="spec-fill-out" style="width:${(outC / maxCount) * 100}%"></div></div></div>`;
     }).join('');
   }
-
   renderCharts(filteredPatients);
 }
 
 function renderCharts(patients) {
   const donutEmpty = document.getElementById('donut-empty-msg');
   const lineEmpty = document.getElementById('line-empty-msg');
+  if (patients.length === 0) { donutEmpty.classList.remove('hidden'); lineEmpty.classList.remove('hidden'); return; }
+  donutEmpty.classList.add('hidden'); lineEmpty.classList.add('hidden');
 
-  if (patients.length === 0) {
-    donutEmpty.classList.remove('hidden');
-    lineEmpty.classList.remove('hidden');
-    return;
-  }
-
-  donutEmpty.classList.add('hidden');
-  lineEmpty.classList.add('hidden');
-
-  const ageBuckets = [
-    patients.filter(p => p.age <= 10).length,
-    patients.filter(p => p.age > 10 && p.age <= 30).length,
-    patients.filter(p => p.age > 30 && p.age <= 40).length,
-    patients.filter(p => p.age > 40 && p.age <= 50).length,
-    patients.filter(p => p.age > 50).length
-  ];
+  const ageBuckets = [patients.filter(p => p.age <= 10).length, patients.filter(p => p.age > 10 && p.age <= 30).length, patients.filter(p => p.age > 30 && p.age <= 40).length, patients.filter(p => p.age > 40 && p.age <= 50).length, patients.filter(p => p.age > 50).length];
 
   const donutCtx = document.getElementById('ageDonutChart').getContext('2d');
   if (ageChartInstance) ageChartInstance.destroy();
-  ageChartInstance = new Chart(donutCtx, {
-    type: 'doughnut',
-    data: {
-      labels: ['0-10', '10-30', '30-40', '40-50', '50+'],
-      datasets: [{
-        data: ageBuckets,
-        backgroundColor: ['#8B7CF6', '#38BDF8', '#2DD4BF', '#F97316', '#FACC15'],
-        borderWidth: 0
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '60%',
-      plugins: { legend: { position: 'right' } }
-    }
-  });
+  ageChartInstance = new Chart(donutCtx, { type: 'doughnut', data: { labels: ['0-10', '10-30', '30-40', '40-50', '50+'], datasets: [{ data: ageBuckets, backgroundColor: ['#8B7CF6', '#38BDF8', '#2DD4BF', '#F97316', '#FACC15'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '60%', plugins: { legend: { position: 'right' } } } });
 
   const dates = [...new Set(patients.map(p => p.date))].sort();
   const inSeries = dates.map(d => patients.filter(p => p.date === d && p.visitType === 'Inpatient').length);
@@ -1616,137 +1536,56 @@ function renderCharts(patients) {
 
   const lineCtx = document.getElementById('visitLineChart').getContext('2d');
   if (visitChartInstance) visitChartInstance.destroy();
-  visitChartInstance = new Chart(lineCtx, {
-    type: 'line',
-    data: {
-      labels: dates,
-      datasets: [
-        {
-          label: 'Inpatient',
-          data: inSeries,
-          borderColor: '#0044CC',
-          backgroundColor: '#0044CC',
-          tension: 0.4,
-          fill: false
-        },
-        {
-          label: 'Outpatient',
-          data: outSeries,
-          borderColor: '#8B7CF6',
-          backgroundColor: '#8B7CF6',
-          tension: 0.4,
-          fill: false
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
-    }
-  });
+  visitChartInstance = new Chart(lineCtx, { type: 'line', data: { labels: dates, datasets: [{ label: 'Inpatient', data: inSeries, borderColor: '#0044CC', backgroundColor: '#0044CC', tension: 0.4, fill: false }, { label: 'Outpatient', data: outSeries, borderColor: '#8B7CF6', backgroundColor: '#8B7CF6', tension: 0.4, fill: false }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
 }
 
 function renderPatientsTable() {
   const tbody = document.getElementById('patients-table-body');
   const perms = currentRolePolicy.permissions;
-  if (appData.patients.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-secondary);">No patient records yet.</td></tr>';
-    return;
-  }
+  if (appData.patients.length === 0) { tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-secondary);">No patient records yet.</td></tr>'; return; }
   tbody.innerHTML = appData.patients.map(p => {
     const actions = [];
-    if (perms.editPatient) actions.push(`<button class="btn btn-secondary btn-sm" onclick="togglePatientStatus(${p.id})">Toggle Status</button>`);
+    if (perms.editPatient) actions.push(`<button class="btn btn-secondary btn-sm" onclick="togglePatientStatus(${p.id})">${perms.manageClinicalStatus ? 'Manage Status' : 'Toggle Status'}</button>`);
     if (perms.deletePatient) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('patients', ${p.id}, '${p.mrNumber}')">Delete</button>`);
     const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-
-    return `
-      <tr>
-        <td><strong>${p.mrNumber}</strong></td>
-        <td>${p.name}</td>
-        <td>${p.age}y / ${p.gender}</td>
-        <td>${p.visitType}</td>
-        <td>${p.department}</td>
-        <td>${p.doctor}</td>
-        <td>${p.stayDays}</td>
-        <td><span class="status-pill ${p.status === 'Active' ? 'status-info' : 'status-ok'}">${p.status}</span></td>
-        <td>${actionsHtml}</td>
-      </tr>
-    `;
+    const statusClass = p.status === 'Discharged' ? 'status-ok' : p.status.includes('Critical') ? 'status-danger' : p.status.includes('Admitted') ? 'status-purple' : 'status-info';
+    return `<tr><td><strong>${p.mrNumber}</strong></td><td>${p.name}</td><td>${p.age}y / ${p.gender}</td><td>${p.visitType}</td><td>${p.department}</td><td>${p.doctor}</td><td>${p.stayDays}</td><td><span class="status-pill ${statusClass}">${p.status}</span></td><td>${actionsHtml}</td></tr>`;
   }).join('');
 }
 
 function renderStaffTable() {
   const tbody = document.getElementById('staff-table-body');
   const perms = currentRolePolicy.permissions;
-  if (appData.staff.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members added yet.</td></tr>';
-    return;
-  }
+  if (appData.staff.length === 0) { tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members added yet.</td></tr>'; return; }
   tbody.innerHTML = appData.staff.map(s => {
-    const actionHtml = perms.deleteStaff
-      ? `<button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${s.name}')">Remove</button>`
-      : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-
-    return `
-      <tr>
-        <td><strong>${s.staffId}</strong></td>
-        <td>${s.name}</td>
-        <td>${s.role}</td>
-        <td>${s.specialization}</td>
-        <td>${s.hospital}</td>
-        <td>${s.phone}</td>
-        <td><span class="status-pill ${s.onDuty === false ? 'status-warn' : 'status-ok'}">${s.onDuty === false ? 'Off Duty' : 'On Duty'}</span></td>
-        <td>${actionHtml}</td>
-      </tr>
-    `;
+    const actionHtml = perms.deleteStaff ? `<button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${s.name}')">Remove</button>` : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+    return `<tr><td><strong>${s.staffId}</strong></td><td>${s.name}</td><td>${s.role}</td><td>${s.specialization}</td><td>${s.hospital}</td><td>${s.phone}</td><td><span class="status-pill ${s.onDuty === false ? 'status-warn' : 'status-ok'}">${s.onDuty === false ? 'Off Duty' : 'On Duty'}</span></td><td>${actionHtml}</td></tr>`;
   }).join('');
 }
 
 function renderClinicalTables() {
   const perms = currentRolePolicy.permissions;
   const labBody = document.getElementById('lab-table-body');
-  if (appData.labOrders.length === 0) {
-    labBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No lab tests ordered yet.</td></tr>';
-  } else {
+  if (appData.labOrders.length === 0) { labBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No lab tests ordered yet.</td></tr>'; }
+  else {
     labBody.innerHTML = appData.labOrders.map(l => {
       const actions = [];
       if (perms.editLab) actions.push(`<button class="btn btn-secondary btn-sm" onclick="advanceLabStatus(${l.id})">Update</button>`);
       if (perms.deleteLab) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('labOrders', ${l.id}, '${l.testId}')">&times;</button>`);
       const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-
-      return `
-        <tr>
-          <td><strong>${l.testId}</strong></td>
-          <td>${l.patient}</td>
-          <td>${l.testName}</td>
-          <td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td>
-          <td>${actionsHtml}</td>
-        </tr>
-      `;
+      return `<tr><td><strong>${l.testId}</strong></td><td>${l.patient}</td><td>${l.testName}</td><td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td><td>${actionsHtml}</td></tr>`;
     }).join('');
   }
 
   const rxBody = document.getElementById('rx-table-body');
-  if (appData.prescriptions.length === 0) {
-    rxBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No prescriptions issued yet.</td></tr>';
-  } else {
+  if (appData.prescriptions.length === 0) { rxBody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--text-secondary);">No prescriptions issued yet.</td></tr>'; }
+  else {
     rxBody.innerHTML = appData.prescriptions.map(r => {
       const actions = [];
       if (perms.editRx) actions.push(`<button class="btn btn-secondary btn-sm" onclick="dispensePrescription(${r.id})">Dispense</button>`);
       if (perms.deleteRx) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('prescriptions', ${r.id}, '${r.rxId}')">&times;</button>`);
       const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-
-      return `
-        <tr>
-          <td><strong>${r.rxId}</strong></td>
-          <td>${r.patient}</td>
-          <td>${r.medication}</td>
-          <td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td>
-          <td>${actionsHtml}</td>
-        </tr>
-      `;
+      return `<tr><td><strong>${r.rxId}</strong></td><td>${r.patient}</td><td>${r.medication}</td><td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td><td>${actionsHtml}</td></tr>`;
     }).join('');
   }
 }
@@ -1756,24 +1595,8 @@ function renderInventoryTable() {
   const perms = currentRolePolicy.permissions;
   const searchInput = document.getElementById('inventory-search-input');
   const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
-
-  const filtered = q
-    ? appData.inventory.filter(item =>
-        (item.name || '').toLowerCase().includes(q) ||
-        (item.code || '').toLowerCase().includes(q) ||
-        (item.category || '').toLowerCase().includes(q) ||
-        (item.description || '').toLowerCase().includes(q)
-      )
-    : appData.inventory;
-
-  if (filtered.length === 0) {
-    const emptyMsg = q
-      ? `No inventory items matched "<strong>${q}</strong>".`
-      : 'Inventory is currently empty.';
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">${emptyMsg}</td></tr>`;
-    return;
-  }
-
+  const filtered = q ? appData.inventory.filter(item => (item.name || '').toLowerCase().includes(q) || (item.code || '').toLowerCase().includes(q) || (item.category || '').toLowerCase().includes(q) || (item.description || '').toLowerCase().includes(q)) : appData.inventory;
+  if (filtered.length === 0) { tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">${q ? 'No items matched.' : 'Inventory is empty.'}</td></tr>`; return; }
   tbody.innerHTML = filtered.map(item => {
     const isLow = item.qty <= item.reorderLevel;
     const actions = [];
@@ -1781,18 +1604,7 @@ function renderInventoryTable() {
     if (perms.dispenseInventory) actions.push(`<button class="btn btn-secondary btn-sm" onclick="adjustStock(${item.id}, -1)">-1</button>`);
     if (perms.deleteInventory) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('inventory', ${item.id}, '${item.name}')">Delete</button>`);
     const actionsHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-
-    return `
-      <tr>
-        <td><strong>${item.code}</strong></td>
-        <td>${item.name}</td>
-        <td>${item.category}</td>
-        <td><span style="color:var(--text-secondary); font-size:0.84rem;">${item.description || '—'}</span></td>
-        <td><strong>${item.qty}</strong></td>
-        <td>${item.reorderLevel}</td>
-        <td><span class="status-pill ${isLow ? 'status-danger' : 'status-ok'}">${isLow ? 'Low Stock' : 'In Stock'}</span></td>
-        <td>${actionsHtml}</td>
-      </tr>`;
+    return `<tr><td><strong>${item.code}</strong></td><td>${item.name}</td><td>${item.category}</td><td><span style="color:var(--text-secondary); font-size:0.84rem;">${item.description || '—'}</span></td><td><strong>${item.qty}</strong></td><td>${item.reorderLevel}</td><td><span class="status-pill ${isLow ? 'status-danger' : 'status-ok'}">${isLow ? 'Low Stock' : 'In Stock'}</span></td><td>${actionsHtml}</td></tr>`;
   }).join('');
 }
 
@@ -1800,11 +1612,7 @@ function renderAnnouncements() {
   const container = document.getElementById('announcements-list');
   const badge = document.getElementById('notif-badge');
   const perms = currentRolePolicy.permissions;
-  if (appData.announcements.length === 0) {
-    badge.classList.add('hidden');
-    container.innerHTML = '<div class="panel-card empty-state"><p>No announcements posted.</p><span>Hospital circulars and emergency updates will appear here.</span></div>';
-    return;
-  }
+  if (appData.announcements.length === 0) { badge.classList.add('hidden'); container.innerHTML = '<div class="panel-card empty-state"><p>No announcements posted.</p></div>'; return; }
   badge.classList.remove('hidden');
   container.innerHTML = appData.announcements.map(a => `
     <div class="notice-card">
@@ -1831,98 +1639,56 @@ function handleGlobalSearch(query) {
   const q = query.trim().toLowerCase();
   if (!q) return;
   if (currentRolePolicy.views.includes('patients')) {
-    const foundPatient = appData.patients.find(p => p.name.toLowerCase().includes(q) || p.mrNumber.toLowerCase().includes(q));
-    if (foundPatient) {
-      navigateTo('patients');
-      showStatusBanner(`Found patient ${foundPatient.name} (${foundPatient.mrNumber}).`, false);
-      return;
-    }
+    const fp = appData.patients.find(p => p.name.toLowerCase().includes(q) || p.mrNumber.toLowerCase().includes(q));
+    if (fp) { navigateTo('patients'); showStatusBanner(`Found patient ${fp.name} (${fp.mrNumber}).`, false); return; }
   }
   if (currentRolePolicy.views.includes('staff')) {
-    const foundStaff = appData.staff.find(s => s.name.toLowerCase().includes(q) || s.staffId.toLowerCase().includes(q));
-    if (foundStaff) {
-      navigateTo('staff');
-      showStatusBanner(`Found staff member ${foundStaff.name} (${foundStaff.role}).`, false);
-      return;
-    }
+    const fs = appData.staff.find(s => s.name.toLowerCase().includes(q) || s.staffId.toLowerCase().includes(q));
+    if (fs) { navigateTo('staff'); showStatusBanner(`Found staff ${fs.name}.`, false); return; }
   }
   if (currentRolePolicy.views.includes('inventory')) {
-    const foundInv = appData.inventory.find(i =>
-      (i.name || '').toLowerCase().includes(q) ||
-      (i.description || '').toLowerCase().includes(q) ||
-      (i.code || '').toLowerCase().includes(q)
-    );
-    if (foundInv) {
-      const invSearch = document.getElementById('inventory-search-input');
-      if (invSearch) invSearch.value = query.trim();
-      renderInventoryTable();
-      navigateTo('inventory');
-      showStatusBanner(`Found inventory item ${foundInv.name} (${foundInv.code}).`, false);
-    }
+    const fi = appData.inventory.find(i => (i.name || '').toLowerCase().includes(q) || (i.description || '').toLowerCase().includes(q) || (i.code || '').toLowerCase().includes(q));
+    if (fi) { const invSearch = document.getElementById('inventory-search-input'); if (invSearch) invSearch.value = query.trim(); renderInventoryTable(); navigateTo('inventory'); showStatusBanner(`Found item ${fi.name}.`, false); }
   }
 }
 
 function exportAllJSON() {
   const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `SEHAT_ERP_Backup_${new Date().toISOString().slice(0,10)}.json`;
-  a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `SEHAT_ERP_Backup_${new Date().toISOString().slice(0, 10)}.json`; a.click();
   showStatusBanner('Exported full SEHAT ERP backup as JSON.', false);
 }
 
 function exportPatientsCSV() {
-  if (appData.patients.length === 0) {
-    showStatusBanner('No patient records available to export.', false);
-    return;
-  }
+  if (appData.patients.length === 0) { showStatusBanner('No patients to export.', false); return; }
   const headers = ['MR_Number', 'Name', 'CNIC', 'Age', 'Gender', 'Visit_Type', 'Department', 'Doctor', 'Hospital', 'Date', 'Status'];
   const rows = appData.patients.map(p => [p.mrNumber, p.name, p.cnic, p.age, p.gender, p.visitType, p.department, p.doctor, p.hospital, p.date, p.status]);
   const csv = [headers.join(','), ...rows.map(r => r.map(v => `"${v}"`).join(','))].join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `SEHAT_Patients_${new Date().toISOString().slice(0,10)}.csv`;
-  a.click();
-  showStatusBanner('Exported patient records to CSV.', false);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `SEHAT_Patients_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  showStatusBanner('Exported patients to CSV.', false);
 }
 
 function importAllJSON(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = async function(e) {
+  reader.onload = async function (e) {
     try {
       const parsed = JSON.parse(e.target.result);
       if (parsed.patients && parsed.staff) {
-        appData = {
-          patients: parsed.patients || [],
-          staff: parsed.staff || [],
-          labOrders: parsed.labOrders || [],
-          prescriptions: parsed.prescriptions || [],
-          inventory: parsed.inventory || [],
-          announcements: parsed.announcements || []
-        };
-
+        appData = { patients: parsed.patients || [], staff: parsed.staff || [], labOrders: parsed.labOrders || [], prescriptions: parsed.prescriptions || [], inventory: parsed.inventory || [], announcements: parsed.announcements || [], requisitions: parsed.requisitions || appData.requisitions, roleRequests: parsed.roleRequests || appData.roleRequests, passwordResetRequests: parsed.passwordResetRequests || appData.passwordResetRequests, patientComplaints: parsed.patientComplaints || appData.patientComplaints };
         if (sb) {
           for (const [collection, meta] of Object.entries(COLLECTION_TABLES)) {
             const mapper = COLLECTION_MAPPERS[collection];
-            for (const item of appData[collection]) {
-              try {
-                await sb.from(meta.table).insert(mapper.toDb(item));
-              } catch (_) {}
-            }
+            for (const item of appData[collection]) { try { await sb.from(meta.table).insert(mapper.toDb(item)); } catch (_) {} }
           }
           await syncFromSupabase();
         }
-
-        saveData();
-        renderAll();
-        showStatusBanner('Successfully imported hospital dataset.', false);
+        saveData(); renderAll(); showStatusBanner('Imported hospital dataset.', false);
       }
-    } catch (err) {
-      showStatusBanner('Invalid JSON backup file.', false);
-    }
+    } catch (err) { showStatusBanner('Invalid JSON backup file.', false); }
   };
   reader.readAsText(file);
 }
@@ -1930,20 +1696,14 @@ function importAllJSON(event) {
 function saveEmailConfig(event) {
   event.preventDefault();
   if (!currentRolePolicy.permissions.manageEmailSettings) return;
-  const cfg = {
-    publicKey: document.getElementById('ejs-public-key').value.trim(),
-    serviceId: document.getElementById('ejs-service-id').value.trim(),
-    templateId: document.getElementById('ejs-template-id').value.trim()
-  };
+  const cfg = { publicKey: document.getElementById('ejs-public-key').value.trim(), serviceId: document.getElementById('ejs-service-id').value.trim(), templateId: document.getElementById('ejs-template-id').value.trim() };
   localStorage.setItem(STORAGE_KEYS.EMAIL_CFG, JSON.stringify(cfg));
   showStatusBanner('EmailJS OTP settings saved.', false);
 }
 
 // On Page Load
 window.addEventListener('DOMContentLoaded', async () => {
-  if (localStorage.getItem(STORAGE_KEYS.THEME) === 'dark') {
-    document.body.classList.add('dark-mode');
-  }
+  if (localStorage.getItem(STORAGE_KEYS.THEME) === 'dark') document.body.classList.add('dark-mode');
   syncThemeToggleUI();
 
   if (sb) {
@@ -1955,17 +1715,10 @@ window.addEventListener('DOMContentLoaded', async () => {
         await initAuthenticatedApp();
         return;
       }
-      if (!error && data && !data.session) {
-        localStorage.removeItem(STORAGE_KEYS.SESSION);
-        return;
-      }
-    } catch (err) {
-      console.warn('Supabase getSession unreachable — checking local session:', err);
-    }
+      if (!error && data && !data.session) { localStorage.removeItem(STORAGE_KEYS.SESSION); return; }
+    } catch (err) { console.warn('Supabase getSession unreachable:', err); }
   }
 
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
-  if (session && session.verified) {
-    await initAuthenticatedApp();
-  }
+  if (session && session.verified) await initAuthenticatedApp();
 });
