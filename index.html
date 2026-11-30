@@ -566,12 +566,14 @@
           <button class="sa-tab active" onclick="switchSATab('sa-users')" role="tab">User Provisioning</button>
           <button class="sa-tab" onclick="switchSATab('sa-roles')" role="tab">Admin Requests</button>
           <button class="sa-tab" onclick="switchSATab('sa-passwords')" role="tab">Password Resets</button>
+          <button class="sa-tab" onclick="switchSATab('sa-patient-creds')" role="tab">Patient Credentials</button>
           <button class="sa-tab" onclick="switchSATab('sa-finance')" role="tab">Financial Approvals</button>
           <button class="sa-tab" onclick="switchSATab('sa-grievance')" role="tab">Patient Grievances</button>
         </div>
         <div id="sa-users" class="sa-tab-panel active"></div>
         <div id="sa-roles" class="sa-tab-panel"></div>
         <div id="sa-passwords" class="sa-tab-panel"></div>
+        <div id="sa-patient-creds" class="sa-tab-panel"></div>
         <div id="sa-finance" class="sa-tab-panel"></div>
         <div id="sa-grievance" class="sa-tab-panel"></div>
       </section>
@@ -636,6 +638,26 @@
 
   <!-- ================= MODALS FOR DATA ENTRY ================= -->
 
+  <!-- Shared Datalists -->
+  <datalist id="staff-attribution-datalist"></datalist>
+  <datalist id="role-presets">
+    <option value="Hospital Admin">
+    <option value="Consultant Physician">
+    <option value="Senior Surgeon">
+    <option value="Medical Officer">
+    <option value="Cardiologist">
+    <option value="Head Nurse">
+    <option value="Lab Technologist">
+    <option value="Chief Pharmacist">
+    <option value="Biomedical Engineer">
+    <option value="Radiologist">
+    <option value="Billing Officer">
+    <option value="Doctor / Physician">
+    <option value="Nurse / Triage">
+    <option value="Pharmacist">
+    <option value="Inventory / Store Manager">
+  </datalist>
+
   <!-- 1. Patient Modal -->
   <div id="patient-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
@@ -664,7 +686,21 @@
           <div class="form-group"><label for="p-doctor">Assigned Doctor</label><input type="text" id="p-doctor" list="doctors-datalist" placeholder="Select or type doctor name" required /><datalist id="doctors-datalist"></datalist></div>
         </div>
         <div class="form-group"><label for="p-hospital">Hospital Facility</label><input type="text" id="p-hospital" placeholder="e.g. DHQ Hospital Haripur" required /></div>
-        <div class="form-group"><label for="p-portal-password">Patient Portal Password (optional)</label><input type="text" id="p-portal-password" placeholder="Set password for patient portal access" /></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="p-mr-preview">MR Number (auto-generated)</label>
+            <input type="text" id="p-mr-preview" readonly placeholder="e.g. MR-2026-1001" style="background:var(--bg-page);color:var(--text-secondary);" />
+          </div>
+          <div class="form-group">
+            <label for="p-portal-password">Patient Portal Password</label>
+            <input type="text" id="p-portal-password" placeholder="Auto-set, editable" />
+          </div>
+        </div>
+        <!-- Attribution: shown to Admins/Super Admin only -->
+        <div class="form-group attribution-group hidden" id="patient-attribution-group">
+          <label for="p-attribution">Registered By / On Behalf Of</label>
+          <input type="text" id="p-attribution" list="staff-attribution-datalist" placeholder="Defaults to your name" />
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('patient-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Save Patient Record</button>
@@ -683,16 +719,66 @@
       <form onsubmit="saveStaff(event)">
         <div class="form-row">
           <div class="form-group"><label for="s-name">Full Name</label><input type="text" id="s-name" placeholder="e.g. Dr. Ayesha Tariq" required /></div>
-          <div class="form-group"><label for="s-role">Designation / Role</label><select id="s-role" required><option value="Doctor">Doctor</option><option value="Nurse">Nurse</option><option value="Lab Technician">Lab Technician</option><option value="Pharmacist">Pharmacist</option><option value="Receptionist">Receptionist</option><option value="Admin">Admin</option></select></div>
+          <div class="form-group">
+            <label for="s-role">Designation / Role (custom or preset)</label>
+            <input type="text" id="s-role" list="role-presets" placeholder="e.g. Consultant Physician" required />
+          </div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label for="s-spec">Specialization / Department</label><select id="s-spec" required><option value="General Medicine">General Medicine</option><option value="Cardiology">Cardiology</option><option value="Pediatrics">Pediatrics</option><option value="Orthopedics">Orthopedics</option><option value="Gynecology">Gynecology</option><option value="Emergency">Emergency</option><option value="Diagnostics">Diagnostics</option><option value="Pharmacy">Pharmacy</option></select></div>
-          <div class="form-group"><label for="s-hospital">Hospital Facility</label><input type="text" id="s-hospital" placeholder="e.g. DHQ Hospital Haripur" required /></div>
+          <div class="form-group">
+            <label for="s-spec">Specialization / Department</label>
+            <input type="text" id="s-spec" list="specialization-presets" placeholder="e.g. Cardiology" required />
+            <datalist id="specialization-presets">
+              <option value="General Medicine"><option value="Cardiology"><option value="Pediatrics">
+              <option value="Orthopedics"><option value="Gynecology"><option value="Emergency">
+              <option value="Diagnostics"><option value="Pharmacy"><option value="Administration">
+              <option value="Radiology"><option value="Biomedical Engineering">
+            </datalist>
+          </div>
+          <div class="form-group"><label for="s-hospital">Hospital / Ward</label><input type="text" id="s-hospital" placeholder="e.g. DHQ Hospital Haripur" required /></div>
         </div>
         <div class="form-group"><label for="s-phone">Contact Number</label><input type="text" id="s-phone" placeholder="e.g. 0300-1234567" required /></div>
+        <!-- Admin Promotion: shown only to SA -->
+        <div class="admin-request-row attribution-group hidden" id="staff-admin-promote-row">
+          <input type="checkbox" id="s-promote-admin" />
+          <label for="s-promote-admin">Grant Hospital Admin access to this staff member</label>
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('staff-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Add to Directory</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2b. Edit Staff Role/Dept Modal (Admin/Super Admin) -->
+  <div id="staff-edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Edit Staff Role, Department &amp; Access</h3>
+        <button class="close-btn" onclick="closeModal('staff-edit-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="saveStaffEdit(event)">
+        <input type="hidden" id="se-staff-id" />
+        <div class="form-group"><label>Staff Member</label><input type="text" id="se-staff-name" readonly style="background:var(--bg-page);color:var(--text-secondary);" /></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="se-role">Designation / Role</label>
+            <input type="text" id="se-role" list="role-presets" placeholder="e.g. Senior Surgeon" required />
+          </div>
+          <div class="form-group">
+            <label for="se-spec">Specialization / Department</label>
+            <input type="text" id="se-spec" list="specialization-presets" placeholder="e.g. Cardiology" required />
+          </div>
+        </div>
+        <div class="form-group"><label for="se-hospital">Assigned Hospital / Ward</label><input type="text" id="se-hospital" placeholder="e.g. DHQ Hospital Haripur" required /></div>
+        <div class="admin-request-row">
+          <input type="checkbox" id="se-is-admin" />
+          <label for="se-is-admin">Hospital Admin access (grants admin RBAC role)</label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('staff-edit-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
         </div>
       </form>
     </div>
@@ -739,6 +825,11 @@
           </div>
         </div>
         <div class="form-group"><label for="l-test">Diagnostic Test Name</label><input type="text" id="l-test" placeholder="Auto-filled from preset or enter custom test name" required /></div>
+        <!-- Attribution for Admins -->
+        <div class="form-group attribution-group hidden" id="lab-attribution-group">
+          <label for="l-attribution">Ordered By (On Behalf Of)</label>
+          <input type="text" id="l-attribution" list="staff-attribution-datalist" placeholder="Defaults to your name" />
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('lab-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Create Lab Order</button>
@@ -754,6 +845,11 @@
       <form onsubmit="savePrescription(event)">
         <div class="form-group"><label for="rx-patient">Patient MR# or Name</label><input type="text" id="rx-patient" list="patients-datalist" placeholder="Select or enter patient" required /></div>
         <div class="form-group"><label for="rx-med">Medicine &amp; Dosage Instructions</label><input type="text" id="rx-med" placeholder="e.g. Paracetamol 500mg — 1 tab twice daily" required /></div>
+        <!-- Attribution for Admins -->
+        <div class="form-group attribution-group hidden" id="rx-attribution-group">
+          <label for="rx-attribution">Prescribed By (On Behalf Of)</label>
+          <input type="text" id="rx-attribution" list="staff-attribution-datalist" placeholder="Defaults to your name" />
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('rx-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Send to Pharmacy</button>
@@ -776,6 +872,11 @@
           <div class="form-group"><label for="i-reorder">Minimum Reorder Threshold</label><input type="number" id="i-reorder" min="1" value="20" required /></div>
         </div>
         <div class="form-group"><label for="i-description">Clinical Use / Description</label><textarea id="i-description" rows="2" placeholder="e.g. Fever, dengue symptomatic relief" required></textarea></div>
+        <!-- Attribution for Admins -->
+        <div class="form-group attribution-group hidden" id="inv-attribution-group">
+          <label for="i-attribution">Updated By (On Behalf Of)</label>
+          <input type="text" id="i-attribution" list="staff-attribution-datalist" placeholder="Defaults to your name" />
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('inv-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Add Item</button>
@@ -791,6 +892,11 @@
       <form onsubmit="saveAnnouncement(event)">
         <div class="form-group"><label for="a-title">Notice Title</label><input type="text" id="a-title" placeholder="e.g. OPD Morning Shift Roster Update" required /></div>
         <div class="form-group"><label for="a-body">Message Details</label><textarea id="a-body" rows="4" placeholder="Enter circular details..." required></textarea></div>
+        <!-- Attribution for Admins -->
+        <div class="form-group attribution-group hidden" id="ann-attribution-group">
+          <label for="a-attribution">Posted By (On Behalf Of)</label>
+          <input type="text" id="a-attribution" list="staff-attribution-datalist" placeholder="Defaults to your name" />
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('announcement-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Publish Notice</button>
@@ -817,6 +923,11 @@
         <div class="form-row">
           <div class="form-group"><label for="req-cost">Estimated Cost (PKR)</label><input type="number" id="req-cost" min="0" value="0" /></div>
           <div class="form-group"><label for="req-priority">Priority Level</label><select id="req-priority"><option value="Normal">Normal</option><option value="Urgent">Urgent</option><option value="Critical">Critical</option></select></div>
+        </div>
+        <!-- Attribution for Admins -->
+        <div class="form-group attribution-group hidden" id="req-attribution-group">
+          <label for="req-attribution">Requested By (On Behalf Of)</label>
+          <input type="text" id="req-attribution" list="staff-attribution-datalist" placeholder="Defaults to your name" />
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('requisition-modal')">Cancel</button>
@@ -850,6 +961,34 @@
         </div>
         <div class="form-group"><label for="cs-diagnosis">Primary Diagnosis</label><input type="text" id="cs-diagnosis" placeholder="e.g. Dengue Hemorrhagic Fever" /></div>
         <div class="form-group"><label for="cs-notes">Ongoing Treatment Notes</label><textarea id="cs-notes" rows="3" placeholder="Current treatment plan and notes..."></textarea></div>
+        <!-- Patient Portal Credentials (Admins/Super Admin only) -->
+        <div class="attribution-group hidden" id="cs-portal-credentials-section">
+          <div style="border-top:1px solid var(--border-color); margin:14px 0 10px; padding-top:12px;">
+            <strong style="color:var(--primary-blue); display:block; margin-bottom:8px;">🔑 Patient Portal Credentials</strong>
+            <div class="form-row" style="align-items:center;">
+              <div class="form-group" style="flex:0 0 auto;">
+                <label>MR Number</label>
+                <input type="text" id="cs-mr-number" readonly style="background:var(--bg-page);color:var(--text-secondary);width:140px;" />
+              </div>
+              <div class="form-group">
+                <label for="cs-portal-password">Current Portal Password</label>
+                <div class="password-input-wrapper">
+                  <input type="text" id="cs-portal-password" placeholder="Not set" />
+                  <button type="button" class="password-toggle-btn" onclick="togglePortalPwVisibility('cs-portal-password', this)" aria-label="Show/hide">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+              <div class="form-group" style="flex:1; min-width:160px; margin-bottom:0;">
+                <label for="cs-new-portal-password">Set / Reset Portal Password</label>
+                <input type="text" id="cs-new-portal-password" placeholder="Enter new password" />
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="savePatientPortalPassword()" style="margin-bottom:4px;">💾 Save Password</button>
+            </div>
+          </div>
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('clinical-status-modal')">Cancel</button>
           <button type="submit" class="btn btn-primary">Update Patient Record</button>

@@ -278,6 +278,59 @@ function nextUniqueCode(items, field, prefix, base) {
   return `${prefix}${num}`;
 }
 
+/* ================= STANDARDIZED MR NUMBER GENERATOR (MR-YYYY-XXXX) ================= */
+function nextMrNumber() {
+  const year = new Date().getFullYear();
+  let maxSeq = 1000;
+  appData.patients.forEach(p => {
+    if (p.mrNumber && p.mrNumber.startsWith('MR-')) {
+      const parts = p.mrNumber.split('-');
+      // Handle both MR-YYYY-XXXX and old MR-XXXX formats
+      const seq = parts.length >= 3 ? parseInt(parts[2], 10) : parseInt(parts[1], 10);
+      if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  });
+  return `MR-${year}-${maxSeq + 1}`;
+}
+
+/* ================= ATTRIBUTION HELPERS ================= */
+function isAdminRole(role) {
+  return role === 'Super Admin' || role === 'Hospital Admin';
+}
+
+function getAttribution(inputId) {
+  const input = document.getElementById(inputId);
+  const val = (input && input.value.trim()) || '';
+  if (val) return val;
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
+  return session ? `${session.name} (${session.role})` : 'Staff';
+}
+
+function populateAttributionDatalist() {
+  const list = document.getElementById('staff-attribution-datalist');
+  if (!list) return;
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
+  const superAdminOption = `Dr. Muhammad Huzaifa (Super Admin)`;
+  const names = new Set();
+  if (session) names.add(`${session.name} (${session.role})`);
+  if (session && session.email === SUPER_ADMIN_EMAIL) names.add(superAdminOption);
+  appData.staff.forEach(s => { if (s.name) names.add(`${s.name} (${s.role})`); });
+  list.innerHTML = [...names].map(n => `<option value="${n}">`).join('');
+}
+
+function showAttributionGroups(isAdmin) {
+  const groups = ['patient-attribution-group', 'lab-attribution-group', 'rx-attribution-group',
+    'inv-attribution-group', 'ann-attribution-group', 'req-attribution-group',
+    'staff-admin-promote-row'];
+  groups.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !isAdmin);
+  });
+  // cs-portal-credentials-section
+  const credSec = document.getElementById('cs-portal-credentials-section');
+  if (credSec) credSec.classList.toggle('hidden', !isAdmin);
+}
+
 /* ================= PASSWORD VISIBILITY & THEME UI ================= */
 const EYE_OPEN_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -290,6 +343,26 @@ function togglePasswordVisibility(inputId, btn) {
   if (btn) {
     btn.innerHTML = showPlain ? EYE_OFF_SVG : EYE_OPEN_SVG;
     btn.setAttribute('aria-label', showPlain ? 'Hide password' : 'Show password');
+  }
+}
+
+// Alias for portal password fields (type text, toggle with eye icon)
+function togglePortalPwVisibility(inputId, btn) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const isHidden = input.style.webkitTextSecurity === 'disc' || (input._portalHidden !== false);
+  if (!input._portalHidden && input._portalHidden !== false) input._portalHidden = true;
+  // Simply switch between showing and masking via text-security or type
+  if (input._portalHidden) {
+    input.style.webkitTextSecurity = 'none';
+    input.style.textSecurity = 'none';
+    input._portalHidden = false;
+    if (btn) btn.innerHTML = EYE_OFF_SVG;
+  } else {
+    input.style.webkitTextSecurity = 'disc';
+    input.style.textSecurity = 'disc';
+    input._portalHidden = true;
+    if (btn) btn.innerHTML = EYE_OPEN_SVG;
   }
 }
 
@@ -333,7 +406,8 @@ function mapPatientToDb(p) {
     age: p.age, gender: p.gender, visit_type: p.visitType,
     length_of_stay_days: p.stayDays, department: p.department,
     assigned_doctor: p.doctor, hospital_name: p.hospital,
-    visit_date: p.date, status: p.status
+    visit_date: p.date, status: p.status,
+    portal_password: p.portalPassword || null
   };
 }
 
@@ -802,6 +876,8 @@ function applyRoleConstraints(user) {
   }
 
   renderBottomNav(policy);
+  // Show attribution & admin controls only for Admins
+  showAttributionGroups(isAdminRole(role));
 }
 
 /* ================= MOBILE BOTTOM NAV ================= */
@@ -899,7 +975,25 @@ function toggleDarkMode() {
 }
 
 /* ================= MODALS, PRESETS & CLINICAL STATUS ================= */
-function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+function openModal(id) {
+  document.getElementById(id).classList.remove('hidden');
+  if (id === 'patient-modal') {
+    // Auto-preview MR number and default portal password
+    const nextMr = nextMrNumber();
+    const mrPreview = document.getElementById('p-mr-preview');
+    const ppInput = document.getElementById('p-portal-password');
+    if (mrPreview) mrPreview.value = nextMr;
+    if (ppInput && !ppInput.value) {
+      const seq = nextMr.split('-')[2] || '1001';
+      ppInput.value = `patient${seq}`;
+    }
+    populateAttributionDatalist();
+  }
+  if (id === 'staff-modal' || id === 'lab-modal' || id === 'rx-modal' ||
+      id === 'inv-modal' || id === 'announcement-modal' || id === 'requisition-modal') {
+    populateAttributionDatalist();
+  }
+}
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 function openHCIModal() { openModal('hci-modal'); }
 
@@ -936,6 +1030,12 @@ function openClinicalStatusModal(patientId) {
   document.getElementById('cs-bed').value = p.bed || '';
   document.getElementById('cs-diagnosis').value = p.diagnosis || '';
   document.getElementById('cs-notes').value = p.treatmentNotes || '';
+  const mrInput = document.getElementById('cs-mr-number');
+  const pwInput = document.getElementById('cs-portal-password');
+  const newPwInput = document.getElementById('cs-new-portal-password');
+  if (mrInput) mrInput.value = p.mrNumber || '';
+  if (pwInput) pwInput.value = p.portalPassword || '';
+  if (newPwInput) newPwInput.value = '';
   selectedClinicalStatus = p.status || 'Active (OPD)';
   document.querySelectorAll('#cs-status-grid .clinical-status-opt').forEach(o => {
     o.classList.toggle('selected', o.getAttribute('data-val') === selectedClinicalStatus);
@@ -962,6 +1062,27 @@ async function saveClinicalStatus(event) {
   }
   saveData(); closeModal('clinical-status-modal'); renderAll();
   showStatusBanner(`Updated ${p.mrNumber} clinical status to ${p.status}.`, false);
+}
+
+async function savePatientPortalPassword() {
+  const id = Number(document.getElementById('cs-patient-id').value);
+  const p = appData.patients.find(x => x.id === id);
+  if (!p) return;
+  const newPw = document.getElementById('cs-new-portal-password').value.trim();
+  if (!newPw) { showStatusBanner('Please enter a new portal password.', false); return; }
+  p.portalPassword = newPw;
+  const pwInput = document.getElementById('cs-portal-password');
+  if (pwInput) pwInput.value = newPw;
+  document.getElementById('cs-new-portal-password').value = '';
+  if (sb) {
+    try {
+      const pkCol = p._pkCol || 'patient_id';
+      await sb.from('patients').update({ portal_password: newPw }).eq(pkCol, id);
+      isCloudSynced = true;
+    } catch (err) { console.warn('savePatientPortalPassword offline:', err); }
+  }
+  saveData();
+  showStatusBanner(`Updated portal password for ${p.mrNumber}.`, false);
 }
 
 async function undoLastAction() {
@@ -993,8 +1114,10 @@ async function savePatient(event) {
   event.preventDefault();
   if (!currentRolePolicy.permissions.addPatient) return;
   const form = event.target;
-  const mrNumber = nextUniqueCode(appData.patients, 'mrNumber', 'MR-', 1001);
-  const portalPassword = document.getElementById('p-portal-password').value.trim();
+  const mrNumber = nextMrNumber();
+  const portalPassword = document.getElementById('p-portal-password').value.trim() ||
+    `patient${mrNumber.split('-')[2] || '1001'}`;
+  const attribution = getAttribution('p-attribution');
   const draft = {
     mrNumber, name: document.getElementById('p-name').value.trim(),
     cnic: document.getElementById('p-cnic').value.trim(), age: Number(document.getElementById('p-age').value),
@@ -1003,16 +1126,18 @@ async function savePatient(event) {
     department: document.getElementById('p-dept').value, doctor: document.getElementById('p-doctor').value.trim(),
     hospital: document.getElementById('p-hospital').value.trim(),
     date: new Date().toISOString().split('T')[0], status: 'Active',
-    ward: '', bed: '', diagnosis: '', treatmentNotes: '', portalPassword
+    ward: '', bed: '', diagnosis: '', treatmentNotes: '', portalPassword,
+    createdBy: attribution
   };
 
   let newPatient = null;
   if (sb) {
     try {
-      const { data, error } = await sb.from('patients').insert(mapPatientToDb(draft)).select().single();
+      const dbPayload = { ...mapPatientToDb(draft), portal_password: draft.portalPassword || null };
+      const { data, error } = await sb.from('patients').insert(dbPayload).select().single();
       if (error) { showStatusBanner(`Supabase error: ${error.message}`, false); return; }
       newPatient = mapPatientFromDb(data);
-      newPatient.portalPassword = portalPassword;
+      newPatient.portalPassword = draft.portalPassword;
       isCloudSynced = true;
     } catch (err) { console.warn('Supabase savePatient offline:', err); }
   }
@@ -1068,21 +1193,70 @@ async function saveStaff(event) {
   if (!currentRolePolicy.permissions.addStaff) return;
   const form = event.target;
   const staffId = nextUniqueCode(appData.staff, 'staffId', 'STF-', 101);
-  const draft = { staffId, name: document.getElementById('s-name').value.trim(), role: document.getElementById('s-role').value, specialization: document.getElementById('s-spec').value, hospital: document.getElementById('s-hospital').value.trim(), phone: document.getElementById('s-phone').value.trim(), onDuty: true };
+  const promoteAdmin = document.getElementById('s-promote-admin');
+  const isAdminPromotion = promoteAdmin && promoteAdmin.checked;
+  const roleVal = document.getElementById('s-role').value.trim() || 'Doctor';
+  const specVal = document.getElementById('s-spec').value.trim() || 'General Medicine';
+  const draft = { staffId, name: document.getElementById('s-name').value.trim(), role: roleVal, specialization: specVal, hospital: document.getElementById('s-hospital').value.trim(), phone: document.getElementById('s-phone').value.trim(), onDuty: true, isAdmin: isAdminPromotion };
   let staffMember = null;
   if (sb) {
     try {
+      const dbPayload = { ...mapStaffToDb(draft), is_admin: isAdminPromotion ? true : null };
       const { data, error } = await sb.from('staff_directory').insert(mapStaffToDb(draft)).select().single();
       if (error) { showStatusBanner(`Error adding staff: ${error.message}`, false); return; }
-      staffMember = mapStaffFromDb(data); isCloudSynced = true;
+      staffMember = mapStaffFromDb(data); staffMember.isAdmin = isAdminPromotion; isCloudSynced = true;
     } catch (err) { console.warn('saveStaff offline:', err); }
   }
   if (!staffMember) staffMember = { id: Date.now(), ...draft };
   appData.staff.unshift(staffMember); saveData(); form.reset();
+  if (promoteAdmin) promoteAdmin.checked = false;
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (session && session.hospital) document.getElementById('s-hospital').value = session.hospital;
   closeModal('staff-modal'); renderAll();
   showStatusBanner(`Added ${staffMember.name} to directory.`, false);
+}
+
+function openStaffEditModal(staffId) {
+  const s = appData.staff.find(x => x.id === staffId);
+  if (!s) return;
+  document.getElementById('se-staff-id').value = staffId;
+  document.getElementById('se-staff-name').value = s.name;
+  document.getElementById('se-role').value = s.role || '';
+  document.getElementById('se-spec').value = s.specialization || '';
+  document.getElementById('se-hospital').value = s.hospital || '';
+  const adminCb = document.getElementById('se-is-admin');
+  if (adminCb) adminCb.checked = !!(s.isAdmin || s.role === 'Hospital Admin');
+  openModal('staff-edit-modal');
+}
+
+async function saveStaffEdit(event) {
+  event.preventDefault();
+  const id = Number(document.getElementById('se-staff-id').value);
+  const s = appData.staff.find(x => x.id === id);
+  if (!s) return;
+  const newRole = document.getElementById('se-role').value.trim();
+  const newSpec = document.getElementById('se-spec').value.trim();
+  const newHosp = document.getElementById('se-hospital').value.trim();
+  const isAdminCb = document.getElementById('se-is-admin');
+  const makeAdmin = isAdminCb && isAdminCb.checked;
+
+  s.role = newRole || s.role;
+  s.specialization = newSpec || s.specialization;
+  s.hospital = newHosp || s.hospital;
+  s.isAdmin = makeAdmin;
+
+  if (sb) {
+    try {
+      const pkCol = s._pkCol || 'staff_id';
+      await sb.from('staff_directory').update({ designation: s.role, specialization: s.specialization, hospital_name: s.hospital }).eq(pkCol, id);
+      if (s.email) {
+        try { await sb.from('staff_accounts').update({ role: makeAdmin ? 'Hospital Admin' : s.role }).eq('email', s.email); } catch (_) {}
+      }
+      isCloudSynced = true;
+    } catch (err) { console.warn('saveStaffEdit offline:', err); }
+  }
+  saveData(); closeModal('staff-edit-modal'); renderAll();
+  showStatusBanner(`Updated ${s.name}: Role → ${s.role}${makeAdmin ? ' (Hospital Admin)' : ''}.`, false);
 }
 
 async function saveLabOrder(event) {
@@ -1090,7 +1264,7 @@ async function saveLabOrder(event) {
   if (!currentRolePolicy.permissions.addLab) return;
   const form = event.target;
   const testId = nextUniqueCode(appData.labOrders, 'testId', 'LAB-', 501);
-  const draft = { testId, patient: document.getElementById('l-patient').value.trim(), testName: document.getElementById('l-test').value.trim(), status: 'Pending Sample' };
+  const draft = { testId, patient: document.getElementById('l-patient').value.trim(), testName: document.getElementById('l-test').value.trim(), status: 'Pending Sample', orderedBy: getAttribution('l-attribution') };
   let order = null;
   if (sb) {
     try {
@@ -1126,7 +1300,7 @@ async function savePrescription(event) {
   if (!currentRolePolicy.permissions.addRx) return;
   const form = event.target;
   const rxId = nextUniqueCode(appData.prescriptions, 'rxId', 'RX-', 301);
-  const draft = { rxId, patient: document.getElementById('rx-patient').value.trim(), medication: document.getElementById('rx-med').value.trim(), status: 'Queued' };
+  const draft = { rxId, patient: document.getElementById('rx-patient').value.trim(), medication: document.getElementById('rx-med').value.trim(), status: 'Queued', prescribedBy: getAttribution('rx-attribution') };
   let rx = null;
   if (sb) {
     try {
@@ -1161,7 +1335,7 @@ async function saveInventory(event) {
   if (!currentRolePolicy.permissions.addInventory) return;
   const form = event.target;
   const code = nextUniqueCode(appData.inventory, 'code', 'INV-', 201);
-  const draft = { code, name: document.getElementById('i-name').value.trim(), category: document.getElementById('i-cat').value, description: document.getElementById('i-description').value.trim(), qty: Number(document.getElementById('i-qty').value), reorderLevel: Number(document.getElementById('i-reorder').value) };
+  const draft = { code, name: document.getElementById('i-name').value.trim(), category: document.getElementById('i-cat').value, description: document.getElementById('i-description').value.trim(), qty: Number(document.getElementById('i-qty').value), reorderLevel: Number(document.getElementById('i-reorder').value), updatedBy: getAttribution('i-attribution') };
   setCachedInvDescription(code, draft.description);
   let item = null;
   if (sb) {
@@ -1202,8 +1376,7 @@ async function saveAnnouncement(event) {
   event.preventDefault();
   if (!currentRolePolicy.permissions.postAnnouncement) return;
   const form = event.target;
-  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
-  const draft = { title: document.getElementById('a-title').value.trim(), body: document.getElementById('a-body').value.trim(), author: session ? `${session.name} (${session.role})` : 'Hospital Admin' };
+  const draft = { title: document.getElementById('a-title').value.trim(), body: document.getElementById('a-body').value.trim(), author: getAttribution('a-attribution') };
   let notice = null;
   if (sb) {
     try {
@@ -1228,7 +1401,7 @@ function saveRequisition(event) {
     description: document.getElementById('req-desc').value.trim(),
     cost: Number(document.getElementById('req-cost').value) || 0,
     priority: document.getElementById('req-priority').value,
-    submittedBy: session ? session.name : 'Staff',
+    submittedBy: getAttribution('req-attribution'),
     status: 'Pending',
     date: new Date().toISOString().split('T')[0]
   };
@@ -1260,7 +1433,41 @@ function switchSATab(tabId) {
 }
 
 function renderSuperAdminConsole() {
-  renderSAUsers(); renderSARoles(); renderSAPasswords(); renderSAFinance(); renderSAGrievance();
+  renderSAUsers(); renderSARoles(); renderSAPasswords(); renderSAPatientCreds(); renderSAFinance(); renderSAGrievance();
+}
+
+function renderSAPatientCreds() {
+  const panel = document.getElementById('sa-patient-creds');
+  if (!panel) return;
+  const qEl = document.getElementById('sa-pc-search');
+  const q = qEl ? qEl.value.trim().toLowerCase() : '';
+  const list = q
+    ? appData.patients.filter(p => (p.mrNumber || '').toLowerCase().includes(q) || (p.name || '').toLowerCase().includes(q))
+    : appData.patients.slice(0, 20);
+  panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Patient Portal Credentials</h3>
+    <div class="form-group"><input type="search" id="sa-pc-search" placeholder="Search by MR# or Patient Name..." value="${q}" oninput="renderSAPatientCreds()" /></div>` +
+    (list.length === 0 ? '<p style="color:var(--text-secondary);">No matching patients found.</p>' :
+    '<table class="data-table" style="width:100%;"><thead><tr><th>MR#</th><th>Patient Name</th><th>Current Password</th><th>New Password</th><th>Action</th></tr></thead><tbody>' +
+    list.map(p => `<tr><td><strong>${p.mrNumber}</strong></td><td>${p.name}</td><td><code>${p.portalPassword || 'Not set'}</code></td><td><input type="text" id="sa-pp-${p.id}" placeholder="New password" style="width:130px;" /></td><td><button class="btn-approve" onclick="resetPatientPortalPassword(${p.id})">Save Password</button></td></tr>`).join('') +
+    '</tbody></table>') + '</div>';
+}
+
+async function resetPatientPortalPassword(patientId) {
+  const p = appData.patients.find(x => x.id === patientId);
+  if (!p) return;
+  const input = document.getElementById(`sa-pp-${patientId}`);
+  const newPw = input ? input.value.trim() : '';
+  if (!newPw) { showStatusBanner('Enter a new password first.', false); return; }
+  p.portalPassword = newPw;
+  if (sb) {
+    try {
+      const pkCol = p._pkCol || 'patient_id';
+      await sb.from('patients').update({ portal_password: newPw }).eq(pkCol, patientId);
+      isCloudSynced = true;
+    } catch (err) { console.warn('resetPatientPortalPassword offline:', err); }
+  }
+  saveData(); renderSAPatientCreds();
+  showStatusBanner(`Portal password updated for ${p.mrNumber}.`, false);
 }
 
 function renderSAUsers() {
@@ -1558,7 +1765,10 @@ function renderStaffTable() {
   const perms = currentRolePolicy.permissions;
   if (appData.staff.length === 0) { tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members added yet.</td></tr>'; return; }
   tbody.innerHTML = appData.staff.map(s => {
-    const actionHtml = perms.deleteStaff ? `<button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${s.name}')">Remove</button>` : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+    const actions = [];
+    if (perms.addStaff) actions.push(`<button class="btn btn-secondary btn-sm" onclick="openStaffEditModal(${s.id})">Edit Role / Dept</button>`);
+    if (perms.deleteStaff) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${s.name}')">Remove</button>`);
+    const actionHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
     return `<tr><td><strong>${s.staffId}</strong></td><td>${s.name}</td><td>${s.role}</td><td>${s.specialization}</td><td>${s.hospital}</td><td>${s.phone}</td><td><span class="status-pill ${s.onDuty === false ? 'status-warn' : 'status-ok'}">${s.onDuty === false ? 'Off Duty' : 'On Duty'}</span></td><td>${actionHtml}</td></tr>`;
   }).join('');
 }
