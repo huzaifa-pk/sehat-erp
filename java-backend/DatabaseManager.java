@@ -1,7 +1,7 @@
+
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -25,12 +25,12 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
- * SEHAT ERP - Java HTTP REST API & JDBC Backend for XAMPP MySQL
- * Serves REST endpoints on http://localhost:8081/api/* and connects to MySQL (port 3306).
+ * SEHAT ERP - Java HTTP REST API & JDBC Backend for XAMPP MySQL Serves REST
+ * endpoints on http://localhost:8081/api/* and connects to MySQL (port 3306).
  *
- * Compile & Run from java-backend/ with mysql-connector-j-8.3.0.jar in classpath:
- *   javac -cp ".;mysql-connector-j-8.3.0.jar" DatabaseManager.java
- *   java  -cp ".;mysql-connector-j-8.3.0.jar" DatabaseManager
+ * Compile & Run from java-backend/ with mysql-connector-j-8.3.0.jar in
+ * classpath: javac -cp ".;mysql-connector-j-8.3.0.jar" DatabaseManager.java
+ * java -cp ".;mysql-connector-j-8.3.0.jar" DatabaseManager
  */
 public class DatabaseManager {
 
@@ -77,7 +77,6 @@ public class DatabaseManager {
     }
 
     /* ================= HTTP ROUTER & CORS ================= */
-
     private static void handleApiRequest(HttpExchange exchange) throws IOException {
         addCorsHeaders(exchange.getResponseHeaders());
         String method = exchange.getRequestMethod().toUpperCase();
@@ -174,7 +173,6 @@ public class DatabaseManager {
     }
 
     /* ================= AUTHENTICATION ENDPOINTS ================= */
-
     private static void handleHealth(HttpExchange exchange) throws IOException {
         try (Connection conn = getConnection()) {
             Map<String, Object> res = new LinkedHashMap<>();
@@ -266,8 +264,7 @@ public class DatabaseManager {
         String selectSql = "SELECT user_id, full_name, email, role, hospital_name, otp_code, created_at FROM users WHERE email = ? AND is_verified = 0";
         String updateSql = "UPDATE users SET is_verified = 1, otp_code = NULL WHERE user_id = ?";
 
-        try (Connection conn = getConnection();
-             PreparedStatement selectStmt = conn.prepareStatement(selectSql)) {
+        try (Connection conn = getConnection(); PreparedStatement selectStmt = conn.prepareStatement(selectSql)) {
             selectStmt.setString(1, email);
             ResultSet rs = selectStmt.executeQuery();
             if (!rs.next()) {
@@ -288,13 +285,13 @@ public class DatabaseManager {
             Map<String, Object> res = new LinkedHashMap<>();
             res.put("verified", true);
             res.put("user", userMap(
-                userId,
-                rs.getString("full_name"),
-                rs.getString("email"),
-                rs.getString("role"),
-                rs.getString("hospital_name"),
-                true,
-                rs.getTimestamp("created_at")
+                    userId,
+                    rs.getString("full_name"),
+                    rs.getString("email"),
+                    rs.getString("role"),
+                    rs.getString("hospital_name"),
+                    true,
+                    rs.getTimestamp("created_at")
             ));
             sendJson(exchange, 200, res);
         }
@@ -313,8 +310,7 @@ public class DatabaseManager {
         }
 
         String sql = "SELECT user_id, full_name, email, password_hash, role, hospital_name, is_verified, created_at FROM users WHERE email = ?";
-        try (Connection conn = getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        try (Connection conn = getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, email);
             ResultSet rs = stmt.executeQuery();
             if (!rs.next() || !passwordHash.equals(rs.getString("password_hash"))) {
@@ -327,28 +323,26 @@ public class DatabaseManager {
             }
             Map<String, Object> res = new LinkedHashMap<>();
             res.put("user", userMap(
-                rs.getInt("user_id"),
-                rs.getString("full_name"),
-                rs.getString("email"),
-                rs.getString("role"),
-                rs.getString("hospital_name"),
-                true,
-                rs.getTimestamp("created_at")
+                    rs.getInt("user_id"),
+                    rs.getString("full_name"),
+                    rs.getString("email"),
+                    rs.getString("role"),
+                    rs.getString("hospital_name"),
+                    true,
+                    rs.getTimestamp("created_at")
             ));
             sendJson(exchange, 200, res);
         }
     }
 
     /* ================= TABLE 1: USERS CRUD ================= */
-
     private static void handleUsersCrud(HttpExchange exchange, String method, Integer id) throws IOException, SQLException {
         try (Connection conn = getConnection()) {
             switch (method) {
                 case "GET": {
                     if (id == null) {
                         String sql = "SELECT user_id, full_name, email, role, hospital_name, is_verified, created_at FROM users ORDER BY user_id DESC";
-                        try (PreparedStatement stmt = conn.prepareStatement(sql);
-                             ResultSet rs = stmt.executeQuery()) {
+                        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
                             List<Map<String, Object>> list = new ArrayList<>();
                             while (rs.next()) {
                                 list.add(readUserRow(rs));
@@ -378,7 +372,9 @@ public class DatabaseManager {
                     String rawPwd = optStr(body, null, "password");
                     String pwdHash = optStr(body, null, "passwordHash", "password_hash");
                     if (pwdHash == null || pwdHash.isEmpty()) {
-                        if (rawPwd == null || rawPwd.isEmpty()) throw new IllegalArgumentException("Password is required.");
+                        if (rawPwd == null || rawPwd.isEmpty()) {
+                            throw new IllegalArgumentException("Password is required.");
+                        }
                         pwdHash = sha256(rawPwd);
                     }
                     boolean verified = optBool(body, true, "verified", "is_verified");
@@ -398,7 +394,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "PUT": {
-                    if (id == null) { sendError(exchange, 400, "User ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "User ID is required in URL.");
+                        return;
+                    }
                     Map<String, Object> body = readJsonBody(exchange);
                     String selectSql = "SELECT user_id, full_name, email, password_hash, role, hospital_name, is_verified FROM users WHERE user_id = ?";
                     String name, email, pwdHash, role, hospital;
@@ -406,7 +405,10 @@ public class DatabaseManager {
                     try (PreparedStatement sel = conn.prepareStatement(selectSql)) {
                         sel.setInt(1, id);
                         ResultSet rs = sel.executeQuery();
-                        if (!rs.next()) { sendError(exchange, 404, "User not found."); return; }
+                        if (!rs.next()) {
+                            sendError(exchange, 404, "User not found.");
+                            return;
+                        }
                         name = optStr(body, rs.getString("full_name"), "name", "full_name");
                         email = optStr(body, rs.getString("email"), "email").toLowerCase();
                         role = optStr(body, rs.getString("role"), "role");
@@ -414,8 +416,8 @@ public class DatabaseManager {
                         verified = optBool(body, rs.getInt("is_verified") == 1, "verified", "is_verified");
                         String newRawPwd = optStr(body, null, "password");
                         pwdHash = (newRawPwd != null && !newRawPwd.isEmpty())
-                            ? sha256(newRawPwd)
-                            : optStr(body, rs.getString("password_hash"), "passwordHash", "password_hash");
+                                ? sha256(newRawPwd)
+                                : optStr(body, rs.getString("password_hash"), "passwordHash", "password_hash");
                     }
                     String updSql = "UPDATE users SET full_name = ?, email = ?, password_hash = ?, role = ?, hospital_name = ?, is_verified = ? WHERE user_id = ?";
                     try (PreparedStatement upd = conn.prepareStatement(updSql)) {
@@ -432,7 +434,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "DELETE": {
-                    if (id == null) { sendError(exchange, 400, "User ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "User ID is required in URL.");
+                        return;
+                    }
                     deleteById(exchange, conn, "DELETE FROM users WHERE user_id = ?", id, "User");
                     break;
                 }
@@ -443,17 +448,17 @@ public class DatabaseManager {
     }
 
     /* ================= TABLE 2: STAFF_DIRECTORY CRUD ================= */
-
     private static void handleStaffCrud(HttpExchange exchange, String method, Integer id) throws IOException, SQLException {
         try (Connection conn = getConnection()) {
             switch (method) {
                 case "GET": {
                     if (id == null) {
                         String sql = "SELECT * FROM staff_directory ORDER BY staff_id DESC";
-                        try (PreparedStatement stmt = conn.prepareStatement(sql);
-                             ResultSet rs = stmt.executeQuery()) {
+                        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
                             List<Map<String, Object>> list = new ArrayList<>();
-                            while (rs.next()) list.add(readStaffRow(rs));
+                            while (rs.next()) {
+                                list.add(readStaffRow(rs));
+                            }
                             sendJson(exchange, 200, list);
                         }
                     } else {
@@ -461,7 +466,10 @@ public class DatabaseManager {
                         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                             stmt.setInt(1, id);
                             ResultSet rs = stmt.executeQuery();
-                            if (!rs.next()) { sendError(exchange, 404, "Staff member not found."); return; }
+                            if (!rs.next()) {
+                                sendError(exchange, 404, "Staff member not found.");
+                                return;
+                            }
                             sendJson(exchange, 200, readStaffRow(rs));
                         }
                     }
@@ -496,13 +504,19 @@ public class DatabaseManager {
                     break;
                 }
                 case "PUT": {
-                    if (id == null) { sendError(exchange, 400, "Staff ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Staff ID is required in URL.");
+                        return;
+                    }
                     Map<String, Object> body = readJsonBody(exchange);
                     String staffCode, name, role, spec, hospital, phone, dutyStatus;
                     try (PreparedStatement sel = conn.prepareStatement("SELECT * FROM staff_directory WHERE staff_id = ?")) {
                         sel.setInt(1, id);
                         ResultSet rs = sel.executeQuery();
-                        if (!rs.next()) { sendError(exchange, 404, "Staff member not found."); return; }
+                        if (!rs.next()) {
+                            sendError(exchange, 404, "Staff member not found.");
+                            return;
+                        }
                         staffCode = optStr(body, rs.getString("staff_code"), "staffId", "staff_code");
                         name = optStr(body, rs.getString("full_name"), "name", "full_name");
                         role = optStr(body, rs.getString("designation"), "role", "designation");
@@ -527,7 +541,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "DELETE": {
-                    if (id == null) { sendError(exchange, 400, "Staff ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Staff ID is required in URL.");
+                        return;
+                    }
                     deleteById(exchange, conn, "DELETE FROM staff_directory WHERE staff_id = ?", id, "Staff member");
                     break;
                 }
@@ -538,17 +555,17 @@ public class DatabaseManager {
     }
 
     /* ================= TABLE 3: PATIENTS CRUD ================= */
-
     private static void handlePatientsCrud(HttpExchange exchange, String method, Integer id) throws IOException, SQLException {
         try (Connection conn = getConnection()) {
             switch (method) {
                 case "GET": {
                     if (id == null) {
                         String sql = "SELECT * FROM patients ORDER BY patient_id DESC";
-                        try (PreparedStatement stmt = conn.prepareStatement(sql);
-                             ResultSet rs = stmt.executeQuery()) {
+                        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
                             List<Map<String, Object>> list = new ArrayList<>();
-                            while (rs.next()) list.add(readPatientRow(rs));
+                            while (rs.next()) {
+                                list.add(readPatientRow(rs));
+                            }
                             sendJson(exchange, 200, list);
                         }
                     } else {
@@ -556,7 +573,10 @@ public class DatabaseManager {
                         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                             stmt.setInt(1, id);
                             ResultSet rs = stmt.executeQuery();
-                            if (!rs.next()) { sendError(exchange, 404, "Patient not found."); return; }
+                            if (!rs.next()) {
+                                sendError(exchange, 404, "Patient not found.");
+                                return;
+                            }
                             sendJson(exchange, 200, readPatientRow(rs));
                         }
                     }
@@ -601,14 +621,20 @@ public class DatabaseManager {
                     break;
                 }
                 case "PUT": {
-                    if (id == null) { sendError(exchange, 400, "Patient ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Patient ID is required in URL.");
+                        return;
+                    }
                     Map<String, Object> body = readJsonBody(exchange);
                     String mrNumber, name, cnic, gender, visitType, dept, doctor, hospital, visitDate, status;
                     int age, stayDays;
                     try (PreparedStatement sel = conn.prepareStatement("SELECT * FROM patients WHERE patient_id = ?")) {
                         sel.setInt(1, id);
                         ResultSet rs = sel.executeQuery();
-                        if (!rs.next()) { sendError(exchange, 404, "Patient not found."); return; }
+                        if (!rs.next()) {
+                            sendError(exchange, 404, "Patient not found.");
+                            return;
+                        }
                         mrNumber = optStr(body, rs.getString("mr_number"), "mrNumber", "mr_number");
                         name = optStr(body, rs.getString("full_name"), "name", "full_name");
                         cnic = optStr(body, rs.getString("cnic_or_phone"), "cnic", "cnic_or_phone");
@@ -643,7 +669,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "DELETE": {
-                    if (id == null) { sendError(exchange, 400, "Patient ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Patient ID is required in URL.");
+                        return;
+                    }
                     deleteById(exchange, conn, "DELETE FROM patients WHERE patient_id = ?", id, "Patient");
                     break;
                 }
@@ -654,17 +683,17 @@ public class DatabaseManager {
     }
 
     /* ================= TABLE 4: LAB_ORDERS CRUD ================= */
-
     private static void handleLabCrud(HttpExchange exchange, String method, Integer id) throws IOException, SQLException {
         try (Connection conn = getConnection()) {
             switch (method) {
                 case "GET": {
                     if (id == null) {
                         String sql = "SELECT * FROM lab_orders ORDER BY lab_id DESC";
-                        try (PreparedStatement stmt = conn.prepareStatement(sql);
-                             ResultSet rs = stmt.executeQuery()) {
+                        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
                             List<Map<String, Object>> list = new ArrayList<>();
-                            while (rs.next()) list.add(readLabRow(rs));
+                            while (rs.next()) {
+                                list.add(readLabRow(rs));
+                            }
                             sendJson(exchange, 200, list);
                         }
                     } else {
@@ -672,7 +701,10 @@ public class DatabaseManager {
                         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                             stmt.setInt(1, id);
                             ResultSet rs = stmt.executeQuery();
-                            if (!rs.next()) { sendError(exchange, 404, "Lab order not found."); return; }
+                            if (!rs.next()) {
+                                sendError(exchange, 404, "Lab order not found.");
+                                return;
+                            }
                             sendJson(exchange, 200, readLabRow(rs));
                         }
                     }
@@ -701,13 +733,19 @@ public class DatabaseManager {
                     break;
                 }
                 case "PUT": {
-                    if (id == null) { sendError(exchange, 400, "Lab ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Lab ID is required in URL.");
+                        return;
+                    }
                     Map<String, Object> body = readJsonBody(exchange);
                     String testCode, patientRef, testName, status;
                     try (PreparedStatement sel = conn.prepareStatement("SELECT * FROM lab_orders WHERE lab_id = ?")) {
                         sel.setInt(1, id);
                         ResultSet rs = sel.executeQuery();
-                        if (!rs.next()) { sendError(exchange, 404, "Lab order not found."); return; }
+                        if (!rs.next()) {
+                            sendError(exchange, 404, "Lab order not found.");
+                            return;
+                        }
                         testCode = optStr(body, rs.getString("test_code"), "testId", "test_code");
                         patientRef = optStr(body, rs.getString("patient_ref"), "patient", "patient_ref");
                         testName = optStr(body, rs.getString("test_name"), "testName", "test_name");
@@ -726,7 +764,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "DELETE": {
-                    if (id == null) { sendError(exchange, 400, "Lab ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Lab ID is required in URL.");
+                        return;
+                    }
                     deleteById(exchange, conn, "DELETE FROM lab_orders WHERE lab_id = ?", id, "Lab order");
                     break;
                 }
@@ -737,17 +778,17 @@ public class DatabaseManager {
     }
 
     /* ================= TABLE 5: PRESCRIPTIONS CRUD ================= */
-
     private static void handlePrescriptionsCrud(HttpExchange exchange, String method, Integer id) throws IOException, SQLException {
         try (Connection conn = getConnection()) {
             switch (method) {
                 case "GET": {
                     if (id == null) {
                         String sql = "SELECT * FROM prescriptions ORDER BY rx_id DESC";
-                        try (PreparedStatement stmt = conn.prepareStatement(sql);
-                             ResultSet rs = stmt.executeQuery()) {
+                        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
                             List<Map<String, Object>> list = new ArrayList<>();
-                            while (rs.next()) list.add(readPrescriptionRow(rs));
+                            while (rs.next()) {
+                                list.add(readPrescriptionRow(rs));
+                            }
                             sendJson(exchange, 200, list);
                         }
                     } else {
@@ -755,7 +796,10 @@ public class DatabaseManager {
                         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                             stmt.setInt(1, id);
                             ResultSet rs = stmt.executeQuery();
-                            if (!rs.next()) { sendError(exchange, 404, "Prescription not found."); return; }
+                            if (!rs.next()) {
+                                sendError(exchange, 404, "Prescription not found.");
+                                return;
+                            }
                             sendJson(exchange, 200, readPrescriptionRow(rs));
                         }
                     }
@@ -784,13 +828,19 @@ public class DatabaseManager {
                     break;
                 }
                 case "PUT": {
-                    if (id == null) { sendError(exchange, 400, "Prescription ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Prescription ID is required in URL.");
+                        return;
+                    }
                     Map<String, Object> body = readJsonBody(exchange);
                     String rxCode, patientRef, medication, status;
                     try (PreparedStatement sel = conn.prepareStatement("SELECT * FROM prescriptions WHERE rx_id = ?")) {
                         sel.setInt(1, id);
                         ResultSet rs = sel.executeQuery();
-                        if (!rs.next()) { sendError(exchange, 404, "Prescription not found."); return; }
+                        if (!rs.next()) {
+                            sendError(exchange, 404, "Prescription not found.");
+                            return;
+                        }
                         rxCode = optStr(body, rs.getString("rx_code"), "rxId", "rx_code");
                         patientRef = optStr(body, rs.getString("patient_ref"), "patient", "patient_ref");
                         medication = optStr(body, rs.getString("medication_dosage"), "medication", "medication_dosage");
@@ -809,7 +859,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "DELETE": {
-                    if (id == null) { sendError(exchange, 400, "Prescription ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Prescription ID is required in URL.");
+                        return;
+                    }
                     deleteById(exchange, conn, "DELETE FROM prescriptions WHERE rx_id = ?", id, "Prescription");
                     break;
                 }
@@ -820,17 +873,17 @@ public class DatabaseManager {
     }
 
     /* ================= TABLE 6: INVENTORY CRUD ================= */
-
     private static void handleInventoryCrud(HttpExchange exchange, String method, Integer id) throws IOException, SQLException {
         try (Connection conn = getConnection()) {
             switch (method) {
                 case "GET": {
                     if (id == null) {
                         String sql = "SELECT * FROM inventory ORDER BY item_id DESC";
-                        try (PreparedStatement stmt = conn.prepareStatement(sql);
-                             ResultSet rs = stmt.executeQuery()) {
+                        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
                             List<Map<String, Object>> list = new ArrayList<>();
-                            while (rs.next()) list.add(readInventoryRow(rs));
+                            while (rs.next()) {
+                                list.add(readInventoryRow(rs));
+                            }
                             sendJson(exchange, 200, list);
                         }
                     } else {
@@ -838,7 +891,10 @@ public class DatabaseManager {
                         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                             stmt.setInt(1, id);
                             ResultSet rs = stmt.executeQuery();
-                            if (!rs.next()) { sendError(exchange, 404, "Inventory item not found."); return; }
+                            if (!rs.next()) {
+                                sendError(exchange, 404, "Inventory item not found.");
+                                return;
+                            }
                             sendJson(exchange, 200, readInventoryRow(rs));
                         }
                     }
@@ -869,14 +925,20 @@ public class DatabaseManager {
                     break;
                 }
                 case "PUT": {
-                    if (id == null) { sendError(exchange, 400, "Inventory item ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Inventory item ID is required in URL.");
+                        return;
+                    }
                     Map<String, Object> body = readJsonBody(exchange);
                     String itemCode, name, category;
                     int qty, reorder;
                     try (PreparedStatement sel = conn.prepareStatement("SELECT * FROM inventory WHERE item_id = ?")) {
                         sel.setInt(1, id);
                         ResultSet rs = sel.executeQuery();
-                        if (!rs.next()) { sendError(exchange, 404, "Inventory item not found."); return; }
+                        if (!rs.next()) {
+                            sendError(exchange, 404, "Inventory item not found.");
+                            return;
+                        }
                         itemCode = optStr(body, rs.getString("item_code"), "code", "item_code");
                         name = optStr(body, rs.getString("item_name"), "name", "item_name");
                         category = optStr(body, rs.getString("category"), "category");
@@ -897,7 +959,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "DELETE": {
-                    if (id == null) { sendError(exchange, 400, "Inventory item ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Inventory item ID is required in URL.");
+                        return;
+                    }
                     deleteById(exchange, conn, "DELETE FROM inventory WHERE item_id = ?", id, "Inventory item");
                     break;
                 }
@@ -908,17 +973,17 @@ public class DatabaseManager {
     }
 
     /* ================= TABLE 7: ANNOUNCEMENTS CRUD ================= */
-
     private static void handleAnnouncementsCrud(HttpExchange exchange, String method, Integer id) throws IOException, SQLException {
         try (Connection conn = getConnection()) {
             switch (method) {
                 case "GET": {
                     if (id == null) {
                         String sql = "SELECT * FROM announcements ORDER BY notice_id DESC";
-                        try (PreparedStatement stmt = conn.prepareStatement(sql);
-                             ResultSet rs = stmt.executeQuery()) {
+                        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
                             List<Map<String, Object>> list = new ArrayList<>();
-                            while (rs.next()) list.add(readAnnouncementRow(rs));
+                            while (rs.next()) {
+                                list.add(readAnnouncementRow(rs));
+                            }
                             sendJson(exchange, 200, list);
                         }
                     } else {
@@ -926,7 +991,10 @@ public class DatabaseManager {
                         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                             stmt.setInt(1, id);
                             ResultSet rs = stmt.executeQuery();
-                            if (!rs.next()) { sendError(exchange, 404, "Announcement not found."); return; }
+                            if (!rs.next()) {
+                                sendError(exchange, 404, "Announcement not found.");
+                                return;
+                            }
                             sendJson(exchange, 200, readAnnouncementRow(rs));
                         }
                     }
@@ -950,13 +1018,19 @@ public class DatabaseManager {
                     break;
                 }
                 case "PUT": {
-                    if (id == null) { sendError(exchange, 400, "Announcement ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Announcement ID is required in URL.");
+                        return;
+                    }
                     Map<String, Object> body = readJsonBody(exchange);
                     String title, noticeBody, author;
                     try (PreparedStatement sel = conn.prepareStatement("SELECT * FROM announcements WHERE notice_id = ?")) {
                         sel.setInt(1, id);
                         ResultSet rs = sel.executeQuery();
-                        if (!rs.next()) { sendError(exchange, 404, "Announcement not found."); return; }
+                        if (!rs.next()) {
+                            sendError(exchange, 404, "Announcement not found.");
+                            return;
+                        }
                         title = optStr(body, rs.getString("title"), "title");
                         noticeBody = optStr(body, rs.getString("body"), "body");
                         author = optStr(body, rs.getString("posted_by"), "author", "posted_by");
@@ -973,7 +1047,10 @@ public class DatabaseManager {
                     break;
                 }
                 case "DELETE": {
-                    if (id == null) { sendError(exchange, 400, "Announcement ID is required in URL."); return; }
+                    if (id == null) {
+                        sendError(exchange, 400, "Announcement ID is required in URL.");
+                        return;
+                    }
                     deleteById(exchange, conn, "DELETE FROM announcements WHERE notice_id = ?", id, "Announcement");
                     break;
                 }
@@ -984,9 +1061,9 @@ public class DatabaseManager {
     }
 
     /* ================= ROW MAPPERS & DB HELPERS ================= */
-
     @FunctionalInterface
     private interface RowMapper {
+
         Map<String, Object> map(ResultSet rs) throws SQLException;
     }
 
@@ -1015,7 +1092,9 @@ public class DatabaseManager {
 
     private static int getGeneratedId(PreparedStatement stmt) throws SQLException {
         try (ResultSet keys = stmt.getGeneratedKeys()) {
-            if (keys.next()) return keys.getInt(1);
+            if (keys.next()) {
+                return keys.getInt(1);
+            }
         }
         return 0;
     }
@@ -1032,8 +1111,7 @@ public class DatabaseManager {
     private static String generateUniqueCode(Connection conn, String table, String codeCol, String idCol, String prefix, int base) throws SQLException {
         int nextNum = base;
         String sql = "SELECT COALESCE(MAX(" + idCol + "), 0) FROM " + table;
-        try (PreparedStatement stmt = conn.prepareStatement(sql);
-             ResultSet rs = stmt.executeQuery()) {
+        try (PreparedStatement stmt = conn.prepareStatement(sql); ResultSet rs = stmt.executeQuery()) {
             if (rs.next()) {
                 nextNum = base + rs.getInt(1);
             }
@@ -1054,19 +1132,21 @@ public class DatabaseManager {
         m.put("role", role);
         m.put("hospital", hospital);
         m.put("verified", verified);
-        if (createdAt != null) m.put("createdAt", createdAt.toString());
+        if (createdAt != null) {
+            m.put("createdAt", createdAt.toString());
+        }
         return m;
     }
 
     private static Map<String, Object> readUserRow(ResultSet rs) throws SQLException {
         return userMap(
-            rs.getInt("user_id"),
-            rs.getString("full_name"),
-            rs.getString("email"),
-            rs.getString("role"),
-            rs.getString("hospital_name"),
-            rs.getInt("is_verified") == 1,
-            rs.getTimestamp("created_at")
+                rs.getInt("user_id"),
+                rs.getString("full_name"),
+                rs.getString("email"),
+                rs.getString("role"),
+                rs.getString("hospital_name"),
+                rs.getInt("is_verified") == 1,
+                rs.getTimestamp("created_at")
         );
     }
 
@@ -1083,7 +1163,9 @@ public class DatabaseManager {
         m.put("onDuty", "On Duty".equalsIgnoreCase(dutyStatus));
         m.put("dutyStatus", dutyStatus);
         Timestamp ts = rs.getTimestamp("created_at");
-        if (ts != null) m.put("createdAt", ts.toString());
+        if (ts != null) {
+            m.put("createdAt", ts.toString());
+        }
         return m;
     }
 
@@ -1103,7 +1185,9 @@ public class DatabaseManager {
         m.put("date", rs.getString("visit_date"));
         m.put("status", rs.getString("status"));
         Timestamp ts = rs.getTimestamp("created_at");
-        if (ts != null) m.put("createdAt", ts.toString());
+        if (ts != null) {
+            m.put("createdAt", ts.toString());
+        }
         return m;
     }
 
@@ -1115,7 +1199,9 @@ public class DatabaseManager {
         m.put("testName", rs.getString("test_name"));
         m.put("status", rs.getString("status"));
         Timestamp ts = rs.getTimestamp("ordered_at");
-        if (ts != null) m.put("orderedAt", ts.toString());
+        if (ts != null) {
+            m.put("orderedAt", ts.toString());
+        }
         return m;
     }
 
@@ -1127,7 +1213,9 @@ public class DatabaseManager {
         m.put("medication", rs.getString("medication_dosage"));
         m.put("status", rs.getString("status"));
         Timestamp ts = rs.getTimestamp("issued_at");
-        if (ts != null) m.put("issuedAt", ts.toString());
+        if (ts != null) {
+            m.put("issuedAt", ts.toString());
+        }
         return m;
     }
 
@@ -1140,7 +1228,9 @@ public class DatabaseManager {
         m.put("qty", rs.getInt("quantity_in_stock"));
         m.put("reorderLevel", rs.getInt("reorder_threshold"));
         Timestamp ts = rs.getTimestamp("updated_at");
-        if (ts != null) m.put("updatedAt", ts.toString());
+        if (ts != null) {
+            m.put("updatedAt", ts.toString());
+        }
         return m;
     }
 
@@ -1167,11 +1257,12 @@ public class DatabaseManager {
     }
 
     /* ================= REQUEST / RESPONSE & LIGHTWEIGHT JSON ================= */
-
     private static Map<String, Object> readJsonBody(HttpExchange exchange) throws IOException {
         try (InputStream is = exchange.getRequestBody()) {
             String raw = new String(is.readAllBytes(), StandardCharsets.UTF_8).trim();
-            if (raw.isEmpty()) return new LinkedHashMap<>();
+            if (raw.isEmpty()) {
+                return new LinkedHashMap<>();
+            }
             Object parsed = new JsonParser(raw).parseValue();
             if (!(parsed instanceof Map)) {
                 throw new IllegalArgumentException("Expected a JSON object body.");
@@ -1216,7 +1307,9 @@ public class DatabaseManager {
                 }
             }
         }
-        if (val == null) throw new IllegalArgumentException("Missing required integer field: " + keys[0]);
+        if (val == null) {
+            throw new IllegalArgumentException("Missing required integer field: " + keys[0]);
+        }
         return val;
     }
 
@@ -1224,7 +1317,9 @@ public class DatabaseManager {
         for (String k : keys) {
             if (body.containsKey(k) && body.get(k) != null) {
                 Object o = body.get(k);
-                if (o instanceof Number) return ((Number) o).intValue();
+                if (o instanceof Number) {
+                    return ((Number) o).intValue();
+                }
                 try {
                     return Integer.parseInt(String.valueOf(o).trim());
                 } catch (NumberFormatException ignored) {
@@ -1239,8 +1334,12 @@ public class DatabaseManager {
         for (String k : keys) {
             if (body.containsKey(k) && body.get(k) != null) {
                 Object o = body.get(k);
-                if (o instanceof Boolean) return (Boolean) o;
-                if (o instanceof Number) return ((Number) o).intValue() != 0;
+                if (o instanceof Boolean) {
+                    return (Boolean) o;
+                }
+                if (o instanceof Number) {
+                    return ((Number) o).intValue() != 0;
+                }
                 String s = String.valueOf(o).trim();
                 return "true".equalsIgnoreCase(s) || "1".equals(s);
             }
@@ -1263,13 +1362,19 @@ public class DatabaseManager {
     }
 
     private static String toJson(Object value) {
-        if (value == null) return "null";
-        if (value instanceof Boolean || value instanceof Number) return value.toString();
+        if (value == null) {
+            return "null";
+        }
+        if (value instanceof Boolean || value instanceof Number) {
+            return value.toString();
+        }
         if (value instanceof Map) {
             StringBuilder sb = new StringBuilder("{");
             boolean first = true;
             for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
-                if (!first) sb.append(',');
+                if (!first) {
+                    sb.append(',');
+                }
                 first = false;
                 sb.append(quoteJson(String.valueOf(entry.getKey()))).append(':').append(toJson(entry.getValue()));
             }
@@ -1279,7 +1384,9 @@ public class DatabaseManager {
             StringBuilder sb = new StringBuilder("[");
             boolean first = true;
             for (Object item : (List<?>) value) {
-                if (!first) sb.append(',');
+                if (!first) {
+                    sb.append(',');
+                }
                 first = false;
                 sb.append(toJson(item));
             }
@@ -1293,13 +1400,27 @@ public class DatabaseManager {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             switch (c) {
-                case '"':  sb.append("\\\""); break;
-                case '\\': sb.append("\\\\"); break;
-                case '\b': sb.append("\\b"); break;
-                case '\f': sb.append("\\f"); break;
-                case '\n': sb.append("\\n"); break;
-                case '\r': sb.append("\\r"); break;
-                case '\t': sb.append("\\t"); break;
+                case '"':
+                    sb.append("\\\"");
+                    break;
+                case '\\':
+                    sb.append("\\\\");
+                    break;
+                case '\b':
+                    sb.append("\\b");
+                    break;
+                case '\f':
+                    sb.append("\\f");
+                    break;
+                case '\n':
+                    sb.append("\\n");
+                    break;
+                case '\r':
+                    sb.append("\\r");
+                    break;
+                case '\t':
+                    sb.append("\\t");
+                    break;
                 default:
                     if (c < 0x20) {
                         sb.append(String.format("\\u%04x", (int) c));
@@ -1312,6 +1433,7 @@ public class DatabaseManager {
     }
 
     private static final class JsonParser {
+
         private final String src;
         private int pos = 0;
 
@@ -1321,14 +1443,28 @@ public class DatabaseManager {
 
         Object parseValue() {
             skipWhitespace();
-            if (pos >= src.length()) throw new IllegalArgumentException("Unexpected end of JSON.");
+            if (pos >= src.length()) {
+                throw new IllegalArgumentException("Unexpected end of JSON.");
+            }
             char c = src.charAt(pos);
-            if (c == '{') return parseObject();
-            if (c == '[') return parseArray();
-            if (c == '"') return parseString();
-            if (c == 't' || c == 'f') return parseBoolean();
-            if (c == 'n') return parseNull();
-            if (c == '-' || Character.isDigit(c)) return parseNumber();
+            if (c == '{') {
+                return parseObject();
+            }
+            if (c == '[') {
+                return parseArray();
+            }
+            if (c == '"') {
+                return parseString();
+            }
+            if (c == 't' || c == 'f') {
+                return parseBoolean();
+            }
+            if (c == 'n') {
+                return parseNull();
+            }
+            if (c == '-' || Character.isDigit(c)) {
+                return parseNumber();
+            }
             throw new IllegalArgumentException("Invalid JSON character at position " + pos + ": " + c);
         }
 
@@ -1336,17 +1472,25 @@ public class DatabaseManager {
             Map<String, Object> map = new LinkedHashMap<>();
             pos++; // '{'
             skipWhitespace();
-            if (peek('}')) { pos++; return map; }
+            if (peek('}')) {
+                pos++;
+                return map;
+            }
             while (true) {
                 skipWhitespace();
-                if (!peek('"')) throw new IllegalArgumentException("Expected string key at position " + pos);
+                if (!peek('"')) {
+                    throw new IllegalArgumentException("Expected string key at position " + pos);
+                }
                 String key = parseString();
                 skipWhitespace();
                 expect(':');
                 Object val = parseValue();
                 map.put(key, val);
                 skipWhitespace();
-                if (peek('}')) { pos++; break; }
+                if (peek('}')) {
+                    pos++;
+                    break;
+                }
                 expect(',');
             }
             return map;
@@ -1356,11 +1500,17 @@ public class DatabaseManager {
             List<Object> list = new ArrayList<>();
             pos++; // '['
             skipWhitespace();
-            if (peek(']')) { pos++; return list; }
+            if (peek(']')) {
+                pos++;
+                return list;
+            }
             while (true) {
                 list.add(parseValue());
                 skipWhitespace();
-                if (peek(']')) { pos++; break; }
+                if (peek(']')) {
+                    pos++;
+                    break;
+                }
                 expect(',');
             }
             return list;
@@ -1371,21 +1521,43 @@ public class DatabaseManager {
             StringBuilder sb = new StringBuilder();
             while (pos < src.length()) {
                 char c = src.charAt(pos++);
-                if (c == '"') return sb.toString();
+                if (c == '"') {
+                    return sb.toString();
+                }
                 if (c == '\\') {
-                    if (pos >= src.length()) throw new IllegalArgumentException("Unterminated escape sequence.");
+                    if (pos >= src.length()) {
+                        throw new IllegalArgumentException("Unterminated escape sequence.");
+                    }
                     char esc = src.charAt(pos++);
                     switch (esc) {
-                        case '"':  sb.append('"'); break;
-                        case '\\': sb.append('\\'); break;
-                        case '/':  sb.append('/'); break;
-                        case 'b':  sb.append('\b'); break;
-                        case 'f':  sb.append('\f'); break;
-                        case 'n':  sb.append('\n'); break;
-                        case 'r':  sb.append('\r'); break;
-                        case 't':  sb.append('\t'); break;
+                        case '"':
+                            sb.append('"');
+                            break;
+                        case '\\':
+                            sb.append('\\');
+                            break;
+                        case '/':
+                            sb.append('/');
+                            break;
+                        case 'b':
+                            sb.append('\b');
+                            break;
+                        case 'f':
+                            sb.append('\f');
+                            break;
+                        case 'n':
+                            sb.append('\n');
+                            break;
+                        case 'r':
+                            sb.append('\r');
+                            break;
+                        case 't':
+                            sb.append('\t');
+                            break;
                         case 'u':
-                            if (pos + 4 > src.length()) throw new IllegalArgumentException("Invalid unicode escape.");
+                            if (pos + 4 > src.length()) {
+                                throw new IllegalArgumentException("Invalid unicode escape.");
+                            }
                             sb.append((char) Integer.parseInt(src.substring(pos, pos + 4), 16));
                             pos += 4;
                             break;
@@ -1400,41 +1572,66 @@ public class DatabaseManager {
         }
 
         private Boolean parseBoolean() {
-            if (src.startsWith("true", pos)) { pos += 4; return Boolean.TRUE; }
-            if (src.startsWith("false", pos)) { pos += 5; return Boolean.FALSE; }
+            if (src.startsWith("true", pos)) {
+                pos += 4;
+                return Boolean.TRUE;
+            }
+            if (src.startsWith("false", pos)) {
+                pos += 5;
+                return Boolean.FALSE;
+            }
             throw new IllegalArgumentException("Invalid boolean at position " + pos);
         }
 
         private Object parseNull() {
-            if (src.startsWith("null", pos)) { pos += 4; return null; }
+            if (src.startsWith("null", pos)) {
+                pos += 4;
+                return null;
+            }
             throw new IllegalArgumentException("Invalid null literal at position " + pos);
         }
 
         private Number parseNumber() {
             int start = pos;
-            if (src.charAt(pos) == '-') pos++;
-            while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+            if (src.charAt(pos) == '-') {
+                pos++;
+            }
+            while (pos < src.length() && Character.isDigit(src.charAt(pos))) {
+                pos++;
+            }
             boolean isFloat = false;
             if (pos < src.length() && src.charAt(pos) == '.') {
                 isFloat = true;
                 pos++;
-                while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+                while (pos < src.length() && Character.isDigit(src.charAt(pos))) {
+                    pos++;
+                }
             }
             if (pos < src.length() && (src.charAt(pos) == 'e' || src.charAt(pos) == 'E')) {
                 isFloat = true;
                 pos++;
-                if (pos < src.length() && (src.charAt(pos) == '+' || src.charAt(pos) == '-')) pos++;
-                while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+                if (pos < src.length() && (src.charAt(pos) == '+' || src.charAt(pos) == '-')) {
+                    pos++;
+                }
+                while (pos < src.length() && Character.isDigit(src.charAt(pos))) {
+                    pos++;
+                }
             }
             String numStr = src.substring(start, pos);
-            if (isFloat) return Double.parseDouble(numStr);
+            if (isFloat) {
+                return Double.parseDouble(numStr);
+            }
             long lv = Long.parseLong(numStr);
-            if (lv >= Integer.MIN_VALUE && lv <= Integer.MAX_VALUE) return (int) lv;
+            if (lv >= Integer.MIN_VALUE && lv <= Integer.MAX_VALUE) {
+                return (int) lv;
+            }
             return lv;
         }
 
         private void skipWhitespace() {
-            while (pos < src.length() && Character.isWhitespace(src.charAt(pos))) pos++;
+            while (pos < src.length() && Character.isWhitespace(src.charAt(pos))) {
+                pos++;
+            }
         }
 
         private boolean peek(char expected) {

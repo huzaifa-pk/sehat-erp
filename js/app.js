@@ -734,7 +734,7 @@ async function handlePatientPortalLogin(event) {
   const errBox = document.getElementById('pp-error');
   errBox.classList.add('hidden');
 
-  if (sb) { try { await syncFromSupabase(); } catch (_) {} }
+  if (sb) { try { await syncFromSupabase(); } catch (_) { } }
   const patient = appData.patients.find(p => p.mrNumber === mr && p.portalPassword && p.portalPassword === pw);
   if (!patient) { errBox.textContent = 'Invalid MR Number or Patient Password. Contact your doctor.'; errBox.classList.remove('hidden'); return; }
 
@@ -788,21 +788,21 @@ function renderPatientPortal(patient) {
     <div class="patient-portal-card">
       <h3>My Lab Test Results</h3>
       ${myLabs.length === 0 ? '<p style="color:var(--text-secondary);">No lab tests ordered.</p>' :
-        '<table class="data-table" style="width:100%;"><thead><tr><th>Test ID</th><th>Test Name</th><th>Status</th></tr></thead><tbody>' +
-        myLabs.map(l => `<tr><td>${l.testId}</td><td>${l.testName}</td><td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td></tr>`).join('') +
-        '</tbody></table>'}
+      '<table class="data-table" style="width:100%;"><thead><tr><th>Test ID</th><th>Test Name</th><th>Status</th></tr></thead><tbody>' +
+      myLabs.map(l => `<tr><td>${l.testId}</td><td>${l.testName}</td><td><span class="status-pill ${l.status === 'Result Ready' ? 'status-ok' : 'status-warn'}">${l.status}</span></td></tr>`).join('') +
+      '</tbody></table>'}
     </div>
     <div class="patient-portal-card">
       <h3>My Medications (Prescriptions)</h3>
       ${myRx.length === 0 ? '<p style="color:var(--text-secondary);">No prescriptions issued.</p>' :
-        '<table class="data-table" style="width:100%;"><thead><tr><th>Rx ID</th><th>Medicine & Dosage</th><th>Status</th></tr></thead><tbody>' +
-        myRx.map(r => `<tr><td>${r.rxId}</td><td>${r.medication}</td><td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td></tr>`).join('') +
-        '</tbody></table>'}
+      '<table class="data-table" style="width:100%;"><thead><tr><th>Rx ID</th><th>Medicine & Dosage</th><th>Status</th></tr></thead><tbody>' +
+      myRx.map(r => `<tr><td>${r.rxId}</td><td>${r.medication}</td><td><span class="status-pill ${r.status === 'Dispensed' ? 'status-ok' : 'status-info'}">${r.status}</span></td></tr>`).join('') +
+      '</tbody></table>'}
     </div>
     <div class="patient-portal-card">
       <h3>Submit a Patient Grievance / Feedback</h3>
       <p class="section-desc">Grievances are tracked by the District Health Officer under strict confidentiality.</p>
-      <form onsubmit="submitPatientComplaint(event, ''${patient.mrNumber}'')" style="margin-top:12px;">
+      <form onsubmit="submitPatientComplaint(event, '${patient.mrNumber}')" style="margin-top:12px;">
         <div class="form-group"><label for="pc-domain">Complaint Domain *</label>
           <select id="pc-domain" required onchange="updateComplaintCategories()">
             <option value="">-- Select a Category Domain --</option>
@@ -815,19 +815,18 @@ function renderPatientPortal(patient) {
         <div class="form-group"><label for="pc-category">Specific Issue *</label><select id="pc-category" required><option value="">-- First select a domain above --</option></select></div>
         <div class="form-group">
           <label for="pc-details">Details / Explanation *</label>
-          <textarea id="pc-details" rows="3" maxlength="600" oninput="document.getElementById(''char-counter'').textContent = this.value.length + '' / 600''" placeholder="Describe your experience or feedback..." required></textarea>
+          <textarea id="pc-details" rows="3" maxlength="600" oninput="document.getElementById('char-counter').textContent = this.value.length + ' / 600'" placeholder="Describe your experience or feedback..." required></textarea>
           <small id="char-counter" style="color:var(--text-secondary); float:right;">0 / 600</small>
         </div>
         <button type="submit" class="btn btn-primary">Submit Grievance Ticket</button>
       </form>
-    </div>
 
     <!-- My Complaints Timeline -->
     <div class="patient-portal-card">
       <h3>My Grievance Status &amp; Timeline</h3>
       ${myComplaints.length === 0 ? '<p style="color:var(--text-secondary); font-size:0.88rem;">You have not lodged any grievance tickets.</p>' :
-        '<div style="display:flex; flex-direction:column; gap:10px;">' +
-        myComplaints.map(c => `
+      '<div style="display:flex; flex-direction:column; gap:10px;">' +
+      myComplaints.map(c => `
           <div style="padding:10px 12px; background:var(--bg-subtle); border-radius:8px; border:1px solid var(--border-color);">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <strong>Ticket #${c.id} &bull; ${escapeHtml(c.domain)}</strong>
@@ -836,7 +835,7 @@ function renderPatientPortal(patient) {
             <div style="font-size:0.84rem; margin-top:4px; color:var(--text-secondary);">${escapeHtml(c.category)}: "${escapeHtml(c.details)}"</div>
           </div>
         `).join('') +
-        '</div>'}
+      '</div>'}
     </div>
   `;
   updateComplaintCategories();
@@ -1065,7 +1064,7 @@ function openModal(id) {
     populateAttributionDatalist();
   }
   if (id === 'staff-modal' || id === 'lab-modal' || id === 'rx-modal' ||
-      id === 'inv-modal' || id === 'announcement-modal' || id === 'requisition-modal') {
+    id === 'inv-modal' || id === 'announcement-modal' || id === 'requisition-modal') {
     populateAttributionDatalist();
   }
 }
@@ -1133,7 +1132,7 @@ async function saveClinicalStatus(event) {
     try {
       const pkCol = p._pkCol || 'patient_id';
       await sb.from('patients').update({ status: p.status }).eq(pkCol, id);
-    } catch (_) {}
+    } catch (_) { }
   }
   saveData(); closeModal('clinical-status-modal'); renderAll();
   showStatusBanner(`Updated ${p.mrNumber} clinical status to ${p.status}.`, false);
@@ -1333,7 +1332,7 @@ async function saveStaffEdit(event) {
       const pkCol = s._pkCol || 'staff_id';
       await sb.from('staff_directory').update({ designation: s.role, specialization: s.specialization, hospital_name: s.hospital }).eq(pkCol, id);
       if (s.email) {
-        try { await sb.from('staff_accounts').update({ role: makeAdmin ? 'Hospital Admin' : s.role }).eq('email', s.email); } catch (_) {}
+        try { await sb.from('staff_accounts').update({ role: makeAdmin ? 'Hospital Admin' : s.role }).eq('email', s.email); } catch (_) { }
       }
       isCloudSynced = true;
     } catch (err) { console.warn('saveStaffEdit offline:', err); }
@@ -1514,14 +1513,6 @@ function renderRequisitionsTable() {
 }
 
 /* ================= SUPER ADMIN CONSOLE ================= */
-function switchSATab(tabId) {
-  document.querySelectorAll('.sa-tab').forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('.sa-tab-panel').forEach(p => p.classList.remove('active'));
-  document.getElementById(tabId).classList.add('active');
-  event.target.classList.add('active');
-  renderSuperAdminConsole();
-}
-
 function renderSuperAdminConsole() {
   renderSAUsers(); renderSAAccess(); renderSARoles(); renderSAPasswords(); renderSAPatientCreds(); renderSAFinance(); renderSAGrievance(); renderSAAudit();
 }
@@ -1537,9 +1528,9 @@ function renderSAPatientCreds() {
   panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Patient Portal Credentials</h3>
     <div class="form-group"><input type="search" id="sa-pc-search" placeholder="Search by MR# or Patient Name..." value="${q}" oninput="renderSAPatientCreds()" /></div>` +
     (list.length === 0 ? '<p style="color:var(--text-secondary);">No matching patients found.</p>' :
-    '<table class="data-table" style="width:100%;"><thead><tr><th>MR#</th><th>Patient Name</th><th>Current Password</th><th>New Password</th><th>Action</th></tr></thead><tbody>' +
-    list.map(p => `<tr><td><strong>${p.mrNumber}</strong></td><td>${p.name}</td><td><code>${p.portalPassword || 'Not set'}</code></td><td><input type="text" id="sa-pp-${p.id}" placeholder="New password" style="width:130px;" /></td><td><button class="btn-approve" onclick="resetPatientPortalPassword(${p.id})">Save Password</button></td></tr>`).join('') +
-    '</tbody></table>') + '</div>';
+      '<table class="data-table" style="width:100%;"><thead><tr><th>MR#</th><th>Patient Name</th><th>Current Password</th><th>New Password</th><th>Action</th></tr></thead><tbody>' +
+      list.map(p => `<tr><td><strong>${p.mrNumber}</strong></td><td>${p.name}</td><td><code>${p.portalPassword || 'Not set'}</code></td><td><input type="text" id="sa-pp-${p.id}" placeholder="New password" style="width:130px;" /></td><td><button class="btn-approve" onclick="resetPatientPortalPassword(${p.id})">Save Password</button></td></tr>`).join('') +
+      '</tbody></table>') + '</div>';
 }
 
 async function resetPatientPortalPassword(patientId) {
@@ -1619,9 +1610,9 @@ function renderSARoles() {
   const pending = (appData.roleRequests || []).filter(r => r.status === 'Pending');
   panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Pending Admin Role Requests (${pending.length})</h3>` +
     (pending.length === 0 ? '<p style="color:var(--text-secondary);">No pending admin requests.</p>' :
-    '<table class="data-table" style="width:100%;"><thead><tr><th>Name</th><th>Email</th><th>Current Role</th><th>Requested</th><th>Date</th><th>Action</th></tr></thead><tbody>' +
-    pending.map(r => `<tr><td>${r.name}</td><td>${r.email}</td><td>${r.currentRole}</td><td>${r.requestedRole}</td><td>${r.date}</td><td><button class="btn-approve" onclick="approveRoleRequest(${r.id})">Approve</button> <button class="btn-reject" onclick="rejectRoleRequest(${r.id})">Reject</button></td></tr>`).join('') +
-    '</tbody></table>') + '</div>';
+      '<table class="data-table" style="width:100%;"><thead><tr><th>Name</th><th>Email</th><th>Current Role</th><th>Requested</th><th>Date</th><th>Action</th></tr></thead><tbody>' +
+      pending.map(r => `<tr><td>${r.name}</td><td>${r.email}</td><td>${r.currentRole}</td><td>${r.requestedRole}</td><td>${r.date}</td><td><button class="btn-approve" onclick="approveRoleRequest(${r.id})">Approve</button> <button class="btn-reject" onclick="rejectRoleRequest(${r.id})">Reject</button></td></tr>`).join('') +
+      '</tbody></table>') + '</div>';
 }
 
 function approveRoleRequest(id) {
@@ -1639,9 +1630,9 @@ function renderSAPasswords() {
   const pending = (appData.passwordResetRequests || []).filter(r => r.status === 'Pending');
   panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Password Reset Queue (${pending.length})</h3>` +
     (pending.length === 0 ? '<p style="color:var(--text-secondary);">No pending password reset requests.</p>' :
-    '<table class="data-table" style="width:100%;"><thead><tr><th>Email</th><th>Reason</th><th>Date</th><th>New Password</th><th>Action</th></tr></thead><tbody>' +
-    pending.map(r => `<tr><td>${r.email}</td><td>${r.reason}</td><td>${r.date}</td><td><input type="text" id="newpw-${r.id}" value="Sehat@Reset2026" style="width:140px;" /></td><td><button class="btn-approve" onclick="resetPassword(${r.id})">Reset & Email</button></td></tr>`).join('') +
-    '</tbody></table>') + '</div>';
+      '<table class="data-table" style="width:100%;"><thead><tr><th>Email</th><th>Reason</th><th>Date</th><th>New Password</th><th>Action</th></tr></thead><tbody>' +
+      pending.map(r => `<tr><td>${r.email}</td><td>${r.reason}</td><td>${r.date}</td><td><input type="text" id="newpw-${r.id}" value="Sehat@Reset2026" style="width:140px;" /></td><td><button class="btn-approve" onclick="resetPassword(${r.id})">Reset & Email</button></td></tr>`).join('') +
+      '</tbody></table>') + '</div>';
 }
 
 async function resetPassword(id) {
@@ -1735,13 +1726,13 @@ function renderSAGrievance() {
   const complaints = appData.patientComplaints || [];
   panel.innerHTML = `<div class="panel-card"><h3 style="margin-bottom:14px;">Patient Grievance & Quality Audit (${complaints.length})</h3>` +
     (complaints.length === 0 ? '<p style="color:var(--text-secondary);">No patient complaints filed.</p>' :
-    '<table class="data-table" style="width:100%;"><thead><tr><th>MR#</th><th>Domain</th><th>Issue</th><th>Details</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
-    complaints.map(c => {
-      const sc = c.status === 'Resolved' ? 'status-ok' : c.status === 'Under Investigation' ? 'status-warn' : 'status-info';
-      const nextStatuses = ['Open', 'Under Investigation', 'Resolved'].filter(s => s !== c.status);
-      return `<tr><td>${c.mrNumber}</td><td>${c.domain}</td><td>${c.category}</td><td>${c.details.substring(0, 40)}...</td><td><span class="status-pill ${sc}">${c.status}</span></td><td>${nextStatuses.map(s => `<button class="btn btn-sm btn-secondary" onclick="updateComplaintStatus(${c.id}, '${s}')" style="margin:2px;">${s}</button>`).join('')}</td></tr>`;
-    }).join('') +
-    '</tbody></table>') + '</div>';
+      '<table class="data-table" style="width:100%;"><thead><tr><th>MR#</th><th>Domain</th><th>Issue</th><th>Details</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
+      complaints.map(c => {
+        const sc = c.status === 'Resolved' ? 'status-ok' : c.status === 'Under Investigation' ? 'status-warn' : 'status-info';
+        const nextStatuses = ['Open', 'Under Investigation', 'Resolved'].filter(s => s !== c.status);
+        return `<tr><td>${c.mrNumber}</td><td>${c.domain}</td><td>${c.category}</td><td>${c.details.substring(0, 40)}...</td><td><span class="status-pill ${sc}">${c.status}</span></td><td>${nextStatuses.map(s => `<button class="btn btn-sm btn-secondary" onclick="updateComplaintStatus(${c.id}, '${s}')" style="margin:2px;">${s}</button>`).join('')}</td></tr>`;
+      }).join('') +
+      '</tbody></table>') + '</div>';
 }
 
 function updateComplaintStatus(id, newStatus) {
@@ -2025,7 +2016,7 @@ async function dispensePrescriptionWithStockCheck(rxId) {
         const invPk = invMatch._pkCol || 'item_id';
         await sb.from('inventory').update({ quantity_in_stock: invMatch.qty }).eq(invPk, invMatch.id);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   saveData();
@@ -2105,11 +2096,127 @@ function renderAnnouncements() {
 }
 
 function updateReportCounters() {
-  document.getElementById('rep-staff-count').textContent = appData.staff.length;
-  document.getElementById('rep-patient-count').textContent = appData.patients.length;
-  document.getElementById('rep-lab-count').textContent = appData.labOrders.length;
-  document.getElementById('rep-rx-count').textContent = appData.prescriptions.length;
-  document.getElementById('rep-inv-count').textContent = appData.inventory.length;
+  const map = {
+    'rep-staff-count': appData.staff.length,
+    'rep-patient-count': appData.patients.length,
+    'rep-lab-count': appData.labOrders.length,
+    'rep-rx-count': appData.prescriptions.length,
+    'rep-inv-count': appData.inventory.length
+  };
+  Object.entries(map).forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  });
+}
+
+function switchSATab(tabId, btnEl) {
+  document.querySelectorAll('#view-superadmin .sa-tab').forEach(t => {
+    t.classList.remove('active');
+    if (t.getAttribute('onclick')?.includes(`'${tabId}'`)) t.classList.add('active');
+  });
+  document.querySelectorAll('#view-superadmin .sa-tab-panel').forEach(p => p.classList.remove('active'));
+  const target = document.getElementById(tabId);
+  if (target) target.classList.add('active');
+  if (btnEl) btnEl.classList.add('active');
+  renderSuperAdminConsole();
+}
+
+function onHospitalFilterChange() {
+  const fHosp = document.getElementById('filter-hospital').value;
+  const docSelect = document.getElementById('filter-doctor');
+  const doctors = appData.staff
+    .filter(s => isDoctorStaff(s) && (fHosp === 'All' || s.hospital === fHosp))
+    .map(d => d.name);
+  if (docSelect) {
+    docSelect.innerHTML = '<option value="All">All Doctors</option>' +
+      doctors.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+  }
+  refreshDashboard();
+}
+
+function applyDatePreset(preset) {
+  const dateInput = document.getElementById('filter-date');
+  if (!dateInput) return;
+  const now = new Date();
+  if (preset === 'today') {
+    dateInput.value = now.toISOString().split('T')[0];
+  } else if (preset === 'all') {
+    dateInput.value = '';
+  } else if (preset === 'week') {
+    const weekAgo = new Date(now);
+    weekAgo.setDate(now.getDate() - 7);
+    dateInput.value = weekAgo.toISOString().split('T')[0];
+  } else if (preset === 'month') {
+    const monthAgo = new Date(now);
+    monthAgo.setMonth(now.getMonth() - 1);
+    dateInput.value = monthAgo.toISOString().split('T')[0];
+  }
+  refreshDashboard();
+}
+
+function resetDashboardFilters() {
+  ['filter-hospital', 'filter-doctor', 'filter-spec'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = 'All';
+  });
+  const preset = document.getElementById('filter-date-preset');
+  if (preset) preset.value = 'all';
+  const dateInput = document.getElementById('filter-date');
+  if (dateInput) dateInput.value = '';
+  onHospitalFilterChange();
+}
+
+function checkPasswordStrength(pw) {
+  const bar = document.getElementById('pw-strength-bar');
+  const txt = document.getElementById('pw-strength-text');
+  if (!bar || !txt) return;
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+
+  const levels = [
+    { w: '20%', color: '#DC2626', label: 'Weak (min 8 chars)' },
+    { w: '45%', color: '#F59E0B', label: 'Fair' },
+    { w: '75%', color: '#3B82F6', label: 'Good' },
+    { w: '100%', color: '#00A878', label: 'Strong' }
+  ];
+  const lvl = levels[Math.max(0, score - 1)];
+  bar.style.width = pw ? lvl.w : '0%';
+  bar.style.background = lvl.color;
+  txt.textContent = pw ? `Strength: ${lvl.label}` : 'Strength: Min. 8 characters';
+}
+
+async function handleStaffPasswordChange(event) {
+  event.preventDefault();
+  const newPw = document.getElementById('chg-new-pw').value;
+  if (sb) {
+    const { error } = await sb.auth.updateUser({ password: newPw });
+    if (error) { showStatusBanner(`Password update failed: ${error.message}`, false); return; }
+  }
+  event.target.reset();
+  checkPasswordStrength('');
+  logAuditEvent('PASSWORD_CHANGED', 'Staff user updated their account password');
+  showStatusBanner('Account password updated successfully.', false);
+}
+
+async function sendTestEmail() {
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
+  const emailCfg = getEmailConfig();
+  if (!session || !window.emailjs) { showStatusBanner('EmailJS SDK not loaded.', false); return; }
+  try {
+    emailjs.init(emailCfg.publicKey);
+    await emailjs.send(emailCfg.serviceId, emailCfg.templateId, {
+      to_name: session.name,
+      to_email: session.email,
+      otp_code: '123456',
+      hospital_name: session.hospital || 'SEHAT ERP Test'
+    });
+    showStatusBanner(`Test OTP email sent to ${session.email}.`, false);
+  } catch (err) {
+    showStatusBanner(`EmailJS test failed: ${err.text || err.message || 'Check keys'}`, false);
+  }
 }
 
 /* ================= SEARCH, EXPORT/IMPORT & EMAILJS SETTINGS ================= */
@@ -2160,7 +2267,7 @@ function importAllJSON(event) {
         if (sb) {
           for (const [collection, meta] of Object.entries(COLLECTION_TABLES)) {
             const mapper = COLLECTION_MAPPERS[collection];
-            for (const item of appData[collection]) { try { await sb.from(meta.table).insert(mapper.toDb(item)); } catch (_) {} }
+            for (const item of appData[collection]) { try { await sb.from(meta.table).insert(mapper.toDb(item)); } catch (_) { } }
           }
           await syncFromSupabase();
         }
@@ -2496,7 +2603,7 @@ async function handleStockAdjustmentSubmit(event) {
     try {
       const pkCol = item._pkCol || 'item_id';
       await sb.from('inventory').update({ quantity_in_stock: newQty }).eq(pkCol, itemId);
-    } catch (_) {}
+    } catch (_) { }
   }
 
   saveData();
@@ -2540,7 +2647,7 @@ async function handleLabResultSubmit(event) {
     try {
       const pkCol = lab._pkCol || 'lab_id';
       await sb.from('lab_orders').update({ status: 'Result Ready' }).eq(pkCol, labId);
-    } catch (_) {}
+    } catch (_) { }
   }
 
   saveData();
@@ -2575,6 +2682,10 @@ function exportReport(reportType, format) {
     const headers = ['Test_ID', 'Patient', 'Test_Name', 'Status', 'Verified_By'];
     const rows = appData.labOrders.map(l => [l.testId, l.patient, l.testName, l.status, l.verifiedBy || 'Pending']);
     downloadCSV(`Lab_Turnaround_Report_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
+  } else if (reportType === 'audit') {
+    const headers = ['Timestamp', 'User_Name', 'User_Email', 'Action', 'Details'];
+    const rows = (appData.auditLogs || []).map(l => [l.timestamp, l.userName, l.userEmail, l.action, l.details]);
+    downloadCSV(`SEHAT_Audit_Log_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
   }
 }
 
@@ -2652,7 +2763,7 @@ function renderSAAudit() {
           <thead><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Audit Details</th></tr></thead>
           <tbody>
             ${logs.length === 0 ? '<tr><td colspan="4" style="text-align:center; padding:20px; color:var(--text-secondary);">No audit events recorded yet.</td></tr>' :
-              logs.slice(0, 30).map(l => `<tr><td>${formatDate(l.timestamp)} ${new Date(l.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</td><td><strong>${escapeHtml(l.userName)}</strong><br><small style="color:var(--text-secondary);">${escapeHtml(l.userEmail)}</small></td><td><span class="audit-log-badge">${escapeHtml(l.action)}</span></td><td>${escapeHtml(l.details)}</td></tr>`).join('')}
+      logs.slice(0, 30).map(l => `<tr><td>${formatDate(l.timestamp)} ${new Date(l.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</td><td><strong>${escapeHtml(l.userName)}</strong><br><small style="color:var(--text-secondary);">${escapeHtml(l.userEmail)}</small></td><td><span class="audit-log-badge">${escapeHtml(l.action)}</span></td><td>${escapeHtml(l.details)}</td></tr>`).join('')}
           </tbody>
         </table>
       </div>
