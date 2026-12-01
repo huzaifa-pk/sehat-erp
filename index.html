@@ -7,7 +7,7 @@
   <title>SEHAT ERP — Integrated Government Hospital Management System</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
@@ -378,6 +378,7 @@
               <span class="active" id="breadcrumb-current">Dashboard</span>
             </div>
             <h1 id="page-title" class="page-heading">Hospital Management Dashboard</h1>
+            <div id="authority-scope-pill" class="authority-scope-pill">Scope: Loading...</div>
           </div>
           <button class="info-tooltip-btn" onclick="openHCIModal()" title="View HCI Heuristics & Principles Implemented"
             aria-label="HCI Information">i</button>
@@ -388,6 +389,11 @@
             <input type="search" id="global-search-input" placeholder="Search patients, MR# (Ctrl+K or /)..."
               oninput="handleGlobalSearch(this.value)" aria-label="Global Search" />
           </div>
+
+          <button id="btn-topbar-grievance" class="btn btn-secondary btn-sm" onclick="openStaffGrievanceModal()"
+            title="Report Operational, Safety or Workplace Issue" style="white-space:nowrap;">
+            📣 Report Issue
+          </button>
 
           <!-- Notification Bell Dropdown -->
           <div style="position:relative;">
@@ -676,10 +682,20 @@
         <div class="section-toolbar">
           <div>
             <h2>Hospital Staff &amp; Doctors Directory</h2>
-            <p class="section-desc">Manage doctors, nurses, lab technicians, and administrative personnel.</p>
+            <p class="section-desc">Manage doctors, nurses, lab technicians, OPD schedules, and administrative personnel.</p>
           </div>
-          <button id="btn-open-staff-modal" class="btn btn-primary" onclick="openModal('staff-modal')">+ Add Staff
-            Member</button>
+          <div class="toolbar-actions">
+            <select id="staff-opd-day-filter" class="inline-search-input" style="min-width:150px;" onchange="renderStaffTable()" aria-label="Filter by OPD Day">
+              <option value="All">All OPD Days</option>
+              <option value="Mon">Monday (Mon)</option>
+              <option value="Tue">Tuesday (Tue)</option>
+              <option value="Wed">Wednesday (Wed)</option>
+              <option value="Thu">Thursday (Thu)</option>
+              <option value="Fri">Friday (Fri)</option>
+              <option value="Sat">Saturday (Sat)</option>
+            </select>
+            <button id="btn-open-staff-modal" class="btn btn-primary" onclick="openModal('staff-modal')">+ Add Staff Member</button>
+          </div>
         </div>
         <div class="panel-card">
           <div class="table-responsive">
@@ -690,6 +706,7 @@
                   <th>Full Name</th>
                   <th>Role</th>
                   <th>Specialization</th>
+                  <th>OPD Schedule</th>
                   <th>Hospital / Ward</th>
                   <th>Contact</th>
                   <th id="staff-creds-col-hdr" class="hidden">Account Credentials</th>
@@ -1283,6 +1300,23 @@
           <div class="form-group"><label for="s-email">Login Email (optional)</label><input type="email" id="s-email"
               placeholder="e.g. dr.ayesha@sehat.gov.pk" /></div>
         </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>OPD Days Schedule</label>
+            <div class="opd-days-checkboxes" id="s-opd-days">
+              <label><input type="checkbox" value="Mon" /> Mon</label>
+              <label><input type="checkbox" value="Tue" /> Tue</label>
+              <label><input type="checkbox" value="Wed" /> Wed</label>
+              <label><input type="checkbox" value="Thu" /> Thu</label>
+              <label><input type="checkbox" value="Fri" /> Fri</label>
+              <label><input type="checkbox" value="Sat" /> Sat</label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="s-opd-timing">OPD Shift Timing</label>
+            <input type="text" id="s-opd-timing" value="09:00 AM – 02:00 PM" placeholder="e.g. 09:00 AM – 02:00 PM" />
+          </div>
+        </div>
         <!-- Admin Promotion: shown only to SA -->
         <div class="admin-request-row attribution-group hidden" id="staff-admin-promote-row">
           <input type="checkbox" id="s-promote-admin" />
@@ -1319,6 +1353,23 @@
         </div>
         <div class="form-group"><label for="se-hospital">Assigned Hospital / Ward</label><input type="text"
             id="se-hospital" placeholder="e.g. DHQ Hospital Haripur" required /></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>OPD Days Schedule</label>
+            <div class="opd-days-checkboxes" id="se-opd-days">
+              <label><input type="checkbox" value="Mon" /> Mon</label>
+              <label><input type="checkbox" value="Tue" /> Tue</label>
+              <label><input type="checkbox" value="Wed" /> Wed</label>
+              <label><input type="checkbox" value="Thu" /> Thu</label>
+              <label><input type="checkbox" value="Fri" /> Fri</label>
+              <label><input type="checkbox" value="Sat" /> Sat</label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="se-opd-timing">OPD Shift Timing</label>
+            <input type="text" id="se-opd-timing" placeholder="e.g. 09:00 AM – 02:00 PM" />
+          </div>
+        </div>
         <div class="admin-request-row">
           <input type="checkbox" id="se-is-admin" />
           <label for="se-is-admin">Hospital Admin access (grants admin RBAC role)</label>
@@ -1430,6 +1481,13 @@
       <form onsubmit="savePrescription(event)">
         <div class="form-group"><label for="rx-patient">Patient MR# or Name</label><input type="text" id="rx-patient"
             list="patients-datalist" placeholder="Select or enter patient" required /></div>
+        <div class="form-group">
+          <label for="rx-formulary-search">Smart Formulary Lookup (Search by Medicine OR Therapeutic Category)</label>
+          <input type="search" id="rx-formulary-search" placeholder="e.g. Augmentin, Paracetamol, Antibiotic, Antihypertensive..."
+            oninput="searchFormulary(this.value, 'rx-formulary-results', 'rx-alternatives-box', 'rx-med')" />
+          <div id="rx-formulary-results" class="formulary-results-box hidden"></div>
+          <div id="rx-alternatives-box" class="formulary-alt-box hidden"></div>
+        </div>
         <div class="form-group"><label for="rx-med">Medicine &amp; Dosage Instructions</label><input type="text"
             id="rx-med" placeholder="e.g. Paracetamol 500mg — 1 tab twice daily" required /></div>
         <!-- Attribution for Admins -->
@@ -1592,10 +1650,90 @@
           <div class="form-group"><label for="cs-bed">Bed Number</label><input type="text" id="cs-bed"
               placeholder="e.g. B-12" /></div>
         </div>
+        <div class="form-row" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="form-group"><label for="cs-bp">BP (mmHg)</label><input type="text" id="cs-bp" placeholder="120/80" /></div>
+          <div class="form-group"><label for="cs-pulse">Pulse (bpm)</label><input type="text" id="cs-pulse" placeholder="76" /></div>
+          <div class="form-group"><label for="cs-temp">Temp (°F)</label><input type="text" id="cs-temp" placeholder="98.6" /></div>
+          <div class="form-group"><label for="cs-spo2">SpO2 (%)</label><input type="text" id="cs-spo2" placeholder="98%" /></div>
+        </div>
         <div class="form-group"><label for="cs-diagnosis">Primary Diagnosis</label><input type="text" id="cs-diagnosis"
             placeholder="e.g. Dengue Hemorrhagic Fever" /></div>
-        <div class="form-group"><label for="cs-notes">Ongoing Treatment Notes</label><textarea id="cs-notes" rows="3"
-            placeholder="Current treatment plan and notes..."></textarea></div>
+        <div class="form-group"><label for="cs-notes">Clinical Examination Notes &amp; Patient Instructions</label><textarea id="cs-notes" rows="2"
+            placeholder="Current examination findings, treatment plan, and patient instructions..."></textarea></div>
+
+        <!-- Inline E-Prescription & Lab Order (Doctor Consultation Workspace) -->
+        <div style="border-top:1px solid var(--border-color); margin:12px 0; padding-top:12px;">
+          <strong style="color:var(--primary-blue); display:block; margin-bottom:8px;">💊 Inline E-Prescription &amp; Lab Orders</strong>
+          <div class="form-group">
+            <label for="cs-rx-search">Add E-Prescription (Search Medicine or Category)</label>
+            <input type="search" id="cs-rx-search" placeholder="e.g. Augmentin, Antibiotic, Paracetamol..."
+              oninput="searchFormulary(this.value, 'cs-rx-formulary-results', 'cs-rx-alternatives-box', 'cs-rx-med')" />
+            <div id="cs-rx-formulary-results" class="formulary-results-box hidden"></div>
+            <div id="cs-rx-alternatives-box" class="formulary-alt-box hidden"></div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:flex-end; margin-bottom:10px;">
+            <div class="form-group" style="flex:1; margin-bottom:0;">
+              <input type="text" id="cs-rx-med" placeholder="Medicine & dosage (e.g. Paracetamol 500mg — 1 tab BD)" />
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="addInlineConsultationRx()">+ Add Rx</button>
+          </div>
+          <div style="display:flex; gap:8px; align-items:flex-end;">
+            <div class="form-group" style="flex:1; margin-bottom:0;">
+              <input type="text" id="cs-lab-test" placeholder="Order Lab Test (e.g. Complete Blood Count (CBC))" />
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="addInlineConsultationLab()">+ Order Lab</button>
+          </div>
+        </div>
+
+        <!-- Specialist Referral Section -->
+        <div style="border-top:1px solid var(--border-color); margin:12px 0; padding-top:12px;">
+          <div class="admin-request-row" style="padding:0 0 8px 0;">
+            <input type="checkbox" id="cs-refer-toggle" onchange="toggleReferralFields(this.checked)" />
+            <label for="cs-refer-toggle"><strong>Refer Patient to Another Doctor / Department</strong></label>
+          </div>
+          <div id="cs-referral-fields" class="hidden">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cs-refer-dept">Target Department</label>
+                <select id="cs-refer-dept" onchange="populateReferralDoctors(this.value)"></select>
+              </div>
+              <div class="form-group">
+                <label for="cs-refer-doctor">Target Specialist</label>
+                <select id="cs-refer-doctor"></select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cs-refer-urgency">Referral Urgency</label>
+                <select id="cs-refer-urgency">
+                  <option value="Routine">Routine</option>
+                  <option value="Urgent">Urgent</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cs-refer-note">Clinical Referral Note</label>
+                <input type="text" id="cs-refer-note" placeholder="Reason for specialist consultation" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Schedule-Validated Follow-Up Appointment -->
+        <div style="border-top:1px solid var(--border-color); margin:12px 0; padding-top:12px;">
+          <strong style="color:var(--primary-blue); display:block; margin-bottom:8px;">📅 Schedule Follow-Up Visit (OPD Schedule-Locked)</strong>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="cs-followup-date">Follow-Up Date</label>
+              <input type="date" id="cs-followup-date" onchange="validateFollowUpSchedule()" />
+            </div>
+            <div class="form-group">
+              <label for="cs-followup-time">Time Slot</label>
+              <input type="text" id="cs-followup-time" value="10:00 AM" placeholder="e.g. 10:00 AM" />
+            </div>
+          </div>
+          <div id="cs-followup-validation" class="form-feedback hidden" style="font-size:0.82rem; padding:8px 10px; border-radius:8px; margin-bottom:8px;"></div>
+          <div id="cs-followup-suggestions" class="preset-chips-grid"></div>
+        </div>
         <!-- Patient Portal Credentials (Admins/Super Admin only) -->
         <div class="attribution-group hidden" id="cs-portal-credentials-section">
           <div style="border-top:1px solid var(--border-color); margin:14px 0 10px; padding-top:12px;">
@@ -1798,6 +1936,62 @@
         <button type="button" class="btn btn-secondary" onclick="closeModal('archive-confirm-modal')">Cancel</button>
         <button type="button" class="btn btn-danger-outline" id="btn-confirm-archive">Archive Record</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 14. Universal Staff Grievance & Incident Report Modal -->
+  <div id="staff-grievance-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>Report Operational / Workplace Issue</h3>
+        <button class="close-btn" onclick="closeModal('staff-grievance-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="submitStaffGrievance(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="sg-domain">Issue Domain</label>
+            <select id="sg-domain" required>
+              <option value="Clinical Care and Safety">Clinical Care &amp; Patient Safety</option>
+              <option value="Equipment & Infrastructure">Equipment &amp; Infrastructure</option>
+              <option value="Pharmacy & Supply Chain">Pharmacy &amp; Supply Chain</option>
+              <option value="Workplace & Staffing">Workplace &amp; Staffing</option>
+              <option value="Hospital Operations and Billing">Hospital Operations &amp; Billing</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="sg-category">Specific Issue</label>
+            <input type="text" id="sg-category" placeholder="e.g. Broken ECG machine, Ward hygiene" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="sg-details">Incident Details</label>
+          <textarea id="sg-details" rows="3" maxlength="600" placeholder="Describe the issue clearly..." required></textarea>
+        </div>
+        <div class="form-group">
+          <label for="sg-photos">Attach Photo Evidence (optional, up to 3 images)</label>
+          <input type="file" id="sg-photos" accept="image/*" multiple onchange="handleGrievancePhotoSelect(event, 'sg-photo-previews', 'staff')" />
+          <div id="sg-photo-previews" class="photo-preview-grid"></div>
+        </div>
+        <div class="admin-request-row">
+          <input type="checkbox" id="sg-anonymous" />
+          <label for="sg-anonymous">Submit Anonymously (identity hidden from non-Super Admin reviewers)</label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('staff-grievance-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Submit Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 15. Photo Evidence Lightbox Modal -->
+  <div id="photo-lightbox-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="closeModal('photo-lightbox-modal')">
+    <div class="modal-card modal-lg" onclick="event.stopPropagation()" style="text-align:center;">
+      <div class="modal-header">
+        <h3>Photo Evidence Preview</h3>
+        <button class="close-btn" onclick="closeModal('photo-lightbox-modal')" aria-label="Close">&times;</button>
+      </div>
+      <img id="lightbox-img" src="" alt="Evidence" style="max-width:100%; max-height:70vh; border-radius:8px; object-fit:contain;" />
     </div>
   </div>
 
