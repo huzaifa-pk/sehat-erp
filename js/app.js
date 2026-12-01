@@ -2692,7 +2692,7 @@ function escapeHtml(str) {
 
 // 2. Standardized Formatters
 function formatDate(d) {
-  if (!d) return 'ï¿½';
+  if (!d) return '-';
   try {
     const dt = new Date(d);
     if (isNaN(dt.getTime())) return d;
@@ -2706,7 +2706,7 @@ function formatCurrencyPKR(val) {
 }
 
 function maskCNIC(val) {
-  if (!val) return 'ï¿½';
+  if (!val) return '-';
   const clean = String(val).trim();
   if (clean.length >= 13) {
     return clean.slice(0, 5) + '-*******-' + clean.slice(-1);
@@ -2847,7 +2847,7 @@ function openPatientDrawer(patientId) {
       <p><strong>Assigned Doctor:</strong> ${p.doctor}</p>
       <p><strong>Facility:</strong> ${p.hospital}</p>
       <p><strong>Status:</strong> ${renderStatusBadge(p.status)}</p>
-      <p><strong>Ward / Bed:</strong> ${p.ward || 'General OPD'} ${p.bed ? 'ï¿½ Bed ' + p.bed : ''}</p>
+      <p><strong>Ward / Bed:</strong> ${p.ward || 'General OPD'} ${p.bed ? '- Bed ' + p.bed : ''}</p>
     </div>
   `;
 
@@ -2960,7 +2960,7 @@ function openLabResultModal(labId) {
   const lab = (appData.labOrders || []).find(l => l.id === labId);
   if (!lab) return;
   document.getElementById('lr-lab-id').value = labId;
-  document.getElementById('lr-title').value = `${lab.testId} ï¿½ ${lab.testName} (${lab.patient})`;
+  document.getElementById('lr-title').value = `${lab.testId} - ${lab.testName} (${lab.patient})`;
   document.getElementById('lr-value').value = lab.resultValue || '';
   document.getElementById('lr-unit').value = lab.resultUnit || '';
   document.getElementById('lr-range').value = lab.referenceRange || '';
@@ -3009,7 +3009,7 @@ function exportReport(reportType, format) {
   } else if (reportType === 'census') {
     const admitted = appData.patients.filter(p => p.visitType === 'Inpatient' || p.status.includes('Admitted'));
     const headers = ['MR_Number', 'Patient_Name', 'Ward', 'Bed', 'Days_Stay', 'Diagnosis', 'Status'];
-    const rows = admitted.map(p => [p.mrNumber, p.name, p.ward || 'General', p.bed || 'ï¿½', p.stayDays, p.diagnosis || 'Under Evaluation', p.status]);
+    const rows = admitted.map(p => [p.mrNumber, p.name, p.ward || 'General', p.bed || '-', p.stayDays, p.diagnosis || 'Under Evaluation', p.status]);
     downloadCSV(`Inpatient_Census_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
   } else if (reportType === 'surveillance') {
     const dengue = appData.patients.filter(p => (p.diagnosis || '').toLowerCase().includes('dengue') || (p.department || '').toLowerCase().includes('emergency'));
@@ -3077,7 +3077,7 @@ function togglePortalLanguage() {
   } else {
     document.documentElement.setAttribute('dir', 'rtl');
     document.documentElement.setAttribute('lang', 'ur');
-    showStatusBanner('???? ????? ?? ???? ???? ??? ????? ?? ?? ??? ???', false);
+    showStatusBanner('\u0645\u0631\u06CC\u0636 \u067E\u0648\u0631\u0679\u0644 \u06A9\u06CC \u0632\u0628\u0627\u0646 \u0627\u0631\u062F\u0648 \u0645\u06CC\u06BA \u062A\u0628\u062F\u06CC\u0644 \u06A9\u0631 \u062F\u06CC \u06AF\u0626\u06CC \u06C1\u06D2\u06D4', false);
   }
 }
 
@@ -3151,7 +3151,7 @@ function renderSAAccess() {
 
 
 /* ==========================================================================
-   WORKSTREAMS 1ï¿½8: SECURITY, LEAST-PRIVILEGE RBAC, 30+ DEPARTMENTS,
+   WORKSTREAMS 1-8: SECURITY, LEAST-PRIVILEGE RBAC, 30+ DEPARTMENTS,
    SPECIALIST DOCTORS, OPD SCHEDULES, SMART FORMULARY, DOCTOR CONSULTATION,
    REDESIGNED PATIENT PORTAL + PHOTO EVIDENCE, & UNIVERSAL GRIEVANCES
    ========================================================================== */
@@ -3271,9 +3271,9 @@ function updateAuthorityScopePill(session) {
   if (!pill || !session) return;
   const role = normalizeRole(session.role);
   const scopeMap = {
-    'Super Admin': `Scope: District-Wide Governance ï¿½ ${session.name}`,
-    'Hospital Admin': `Scope: Full Facility Oversight ï¿½ ${session.hospital || 'Hospital'}`,
-    'Doctor / Physician': `Scope: Assigned & Referred Patients Only ï¿½ ${session.name}`,
+    'Super Admin': `Scope: District-Wide Governance - ${session.name}`,
+    'Hospital Admin': `Scope: Full Facility Oversight - ${session.hospital || 'Hospital'}`,
+    'Doctor / Physician': `Scope: Assigned & Referred Patients Only - ${session.name}`,
     'Nurse / Triage': `Scope: OPD / ER Intake & Triage Queue Only`,
     'Lab Technologist': `Scope: Laboratory Diagnostic Queue Only`,
     'Pharmacist': `Scope: Pharmacy Dispensing & Medicine Stock Only`,
@@ -3330,18 +3330,18 @@ function populateDepartmentDropdowns() {
 }
 
 const PREPOPULATED_SPECIALISTS = [
-  { staffId: 'STF-201', name: 'Dr. Ayesha Siddiqui', role: 'Consultant Cardiologist', specialization: 'Cardiology', email: 'ayesha.cardio@sehat.gov.pk', opdDays: ['Mon', 'Wed', 'Fri'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110201' },
-  { staffId: 'STF-202', name: 'Dr. Tariq Mahmood', role: 'Consultant Gastroenterologist', specialization: 'Gastroenterology & Hepatology', email: 'tariq.gastro@sehat.gov.pk', opdDays: ['Tue', 'Thu', 'Sat'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110202' },
-  { staffId: 'STF-203', name: 'Dr. Kamran Yousaf', role: 'ENT Specialist', specialization: 'ENT (Otorhinolaryngology)', email: 'kamran.ent@sehat.gov.pk', opdDays: ['Mon', 'Thu'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110203' },
-  { staffId: 'STF-204', name: 'Dr. Sadia Noor', role: 'Consultant Ophthalmologist', specialization: 'Ophthalmology (Eye)', email: 'sadia.eye@sehat.gov.pk', opdDays: ['Tue', 'Fri'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110204' },
-  { staffId: 'STF-205', name: 'Dr. Bilal Ahmed', role: 'Orthopedic Surgeon', specialization: 'Orthopedics & Trauma', email: 'bilal.ortho@sehat.gov.pk', opdDays: ['Mon', 'Wed', 'Sat'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110205' },
-  { staffId: 'STF-206', name: 'Dr. Hina Javed', role: 'Consultant Gynecologist', specialization: 'Gynecology & Obstetrics', email: 'hina.gynae@sehat.gov.pk', opdDays: ['Tue', 'Thu', 'Sat'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110206' },
-  { staffId: 'STF-207', name: 'Dr. Usman Farooq', role: 'Consultant Pediatrician', specialization: 'Pediatrics & Neonatology', email: 'usman.paeds@sehat.gov.pk', opdDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110207' },
-  { staffId: 'STF-208', name: 'Dr. Zainab Bukhari', role: 'Consultant Neurologist', specialization: 'Neurology', email: 'zainab.neuro@sehat.gov.pk', opdDays: ['Wed', 'Sat'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110208' },
-  { staffId: 'STF-209', name: 'Dr. Hamza Qureshi', role: 'Senior General Surgeon', specialization: 'General Surgery', email: 'hamza.surg@sehat.gov.pk', opdDays: ['Mon', 'Thu'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110209' },
-  { staffId: 'STF-210', name: 'Dr. Farah Naz', role: 'Pulmonologist', specialization: 'Pulmonology / Chest Medicine', email: 'farah.pulmo@sehat.gov.pk', opdDays: ['Tue', 'Fri'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110210' },
-  { staffId: 'STF-211', name: 'Dr. Salman Riaz', role: 'Consultant Urologist', specialization: 'Urology', email: 'salman.uro@sehat.gov.pk', opdDays: ['Wed', 'Sat'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110211' },
-  { staffId: 'STF-212', name: 'Dr. Nadia Pervez', role: 'Consultant Dermatologist', specialization: 'Dermatology', email: 'nadia.derm@sehat.gov.pk', opdDays: ['Mon', 'Fri'], opdTiming: '09:00 AM ï¿½ 02:00 PM', phone: '0300-5110212' }
+  { staffId: 'STF-201', name: 'Dr. Ayesha Siddiqui', role: 'Consultant Cardiologist', specialization: 'Cardiology', email: 'ayesha.cardio@sehat.gov.pk', opdDays: ['Mon', 'Wed', 'Fri'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110201' },
+  { staffId: 'STF-202', name: 'Dr. Tariq Mahmood', role: 'Consultant Gastroenterologist', specialization: 'Gastroenterology & Hepatology', email: 'tariq.gastro@sehat.gov.pk', opdDays: ['Tue', 'Thu', 'Sat'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110202' },
+  { staffId: 'STF-203', name: 'Dr. Kamran Yousaf', role: 'ENT Specialist', specialization: 'ENT (Otorhinolaryngology)', email: 'kamran.ent@sehat.gov.pk', opdDays: ['Mon', 'Thu'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110203' },
+  { staffId: 'STF-204', name: 'Dr. Sadia Noor', role: 'Consultant Ophthalmologist', specialization: 'Ophthalmology (Eye)', email: 'sadia.eye@sehat.gov.pk', opdDays: ['Tue', 'Fri'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110204' },
+  { staffId: 'STF-205', name: 'Dr. Bilal Ahmed', role: 'Orthopedic Surgeon', specialization: 'Orthopedics & Trauma', email: 'bilal.ortho@sehat.gov.pk', opdDays: ['Mon', 'Wed', 'Sat'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110205' },
+  { staffId: 'STF-206', name: 'Dr. Hina Javed', role: 'Consultant Gynecologist', specialization: 'Gynecology & Obstetrics', email: 'hina.gynae@sehat.gov.pk', opdDays: ['Tue', 'Thu', 'Sat'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110206' },
+  { staffId: 'STF-207', name: 'Dr. Usman Farooq', role: 'Consultant Pediatrician', specialization: 'Pediatrics & Neonatology', email: 'usman.paeds@sehat.gov.pk', opdDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110207' },
+  { staffId: 'STF-208', name: 'Dr. Zainab Bukhari', role: 'Consultant Neurologist', specialization: 'Neurology', email: 'zainab.neuro@sehat.gov.pk', opdDays: ['Wed', 'Sat'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110208' },
+  { staffId: 'STF-209', name: 'Dr. Hamza Qureshi', role: 'Senior General Surgeon', specialization: 'General Surgery', email: 'hamza.surg@sehat.gov.pk', opdDays: ['Mon', 'Thu'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110209' },
+  { staffId: 'STF-210', name: 'Dr. Farah Naz', role: 'Pulmonologist', specialization: 'Pulmonology / Chest Medicine', email: 'farah.pulmo@sehat.gov.pk', opdDays: ['Tue', 'Fri'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110210' },
+  { staffId: 'STF-211', name: 'Dr. Salman Riaz', role: 'Consultant Urologist', specialization: 'Urology', email: 'salman.uro@sehat.gov.pk', opdDays: ['Wed', 'Sat'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110211' },
+  { staffId: 'STF-212', name: 'Dr. Nadia Pervez', role: 'Consultant Dermatologist', specialization: 'Dermatology', email: 'nadia.derm@sehat.gov.pk', opdDays: ['Mon', 'Fri'], opdTiming: '09:00 AM - 02:00 PM', phone: '0300-5110212' }
 ];
 
 async function seedSpecialistDoctors() {
@@ -3504,7 +3504,7 @@ function searchFormulary(query, resultsBoxId, altBoxId, targetInputId) {
 
 function selectFormularyItem(name, targetInputId, resultsBoxId) {
   const target = document.getElementById(targetInputId);
-  if (target) target.value = `${name} ï¿½ 1 tab twice daily`;
+  if (target) target.value = `${name} - 1 tab twice daily`;
   const resBox = document.getElementById(resultsBoxId);
   if (resBox) resBox.classList.add('hidden');
 }
@@ -3740,7 +3740,7 @@ saveClinicalStatus = async function (event) {
     p.referredTo = document.getElementById('cs-refer-doctor').value;
     p.referralUrgency = document.getElementById('cs-refer-urgency').value;
     p.referralNote = document.getElementById('cs-refer-note').value.trim();
-    logAuditEvent('PATIENT_REFERRED', `Referred ${p.mrNumber} to ${p.referredTo} (${p.referralDept}) ï¿½ ${p.referralUrgency}`);
+    logAuditEvent('PATIENT_REFERRED', `Referred ${p.mrNumber} to ${p.referredTo} (${p.referralDept}) - ${p.referralUrgency}`);
   }
 
   if (sb) {
@@ -3779,8 +3779,8 @@ renderPatientPortal = function (patient) {
         <div>Free 24/7 patient advocacy, urgent ambulance triage &amp; medication verification.</div>
       </div>
       <div style="display:flex; gap:8px;">
-        <button class="btn btn-secondary btn-sm" onclick="window.print()" style="background:#fff; color:#0b4fb3;">??? Print Summary</button>
-        <button class="btn btn-secondary btn-sm" onclick="togglePortalLanguage()" style="background:#fff; color:#0b4fb3;">???? / English</button>
+        <button class="btn btn-secondary btn-sm" onclick="window.print()" style="background:#fff; color:#0b4fb3;">Print Summary</button>
+        <button class="btn btn-secondary btn-sm" onclick="togglePortalLanguage()" style="background:#fff; color:#0b4fb3;">\u0627\u0631\u062F\u0648 / English</button>
       </div>
     </div>
 
@@ -3815,8 +3815,8 @@ renderPatientPortal = function (patient) {
         <div><strong>Age / Gender:</strong> ${Number(patient.age || 0)}y / ${patient.gender === 'F' || patient.gender === 'Female' ? 'Female' : 'Male'}</div>
         <div><strong>Visit Type:</strong> ${escapeHtml(patient.visitType)}</div>
         <div><strong>Primary Diagnosis:</strong> ${escapeHtml(patient.diagnosis || 'Evaluation in progress')}</div>
-        <div><strong>BP / Pulse:</strong> ${escapeHtml((patient.vitals && patient.vitals.bp) || 'ï¿½')} / ${escapeHtml((patient.vitals && patient.vitals.pulse) || 'ï¿½')}</div>
-        <div><strong>Temp / SpO2:</strong> ${escapeHtml((patient.vitals && patient.vitals.temp) || 'ï¿½')} ï¿½F / ${escapeHtml((patient.vitals && patient.vitals.spo2) || 'ï¿½')}</div>
+        <div><strong>BP / Pulse:</strong> ${escapeHtml((patient.vitals && patient.vitals.bp) || '-')} / ${escapeHtml((patient.vitals && patient.vitals.pulse) || '-')}</div>
+        <div><strong>Temp / SpO2:</strong> ${escapeHtml((patient.vitals && patient.vitals.temp) || '-')} &deg;F / ${escapeHtml((patient.vitals && patient.vitals.spo2) || '-')}</div>
       </div>
       ${patient.treatmentNotes ? `<div style="margin-top:12px; font-size:0.88rem; background:var(--bg-subtle); padding:12px; border-radius:8px;"><strong>Doctor's Instructions:</strong> ${escapeHtml(patient.treatmentNotes)}</div>` : ''}
     </div>
@@ -3977,7 +3977,7 @@ updateAppVersionBadges = function () {
   const authEl = document.getElementById('auth-version-badge');
   const syncEl = document.getElementById('last-sync-timestamp');
   if (sidebarEl) sidebarEl.innerHTML = `&copy; SEHAT ERP 2026 &bull; ${APP_VERSION} &bull; ${syncLabel}`;
-  if (mobileEl) mobileEl.textContent = `${APP_VERSION} • ${syncLabel.replace('Synced: ', '')}`;
+  if (mobileEl) mobileEl.textContent = `${APP_VERSION} - ${syncLabel.replace('Synced: ', '')}`;
   if (authEl) authEl.innerHTML = `SEHAT ERP ${APP_VERSION} &bull; Government Hospital Management System &bull; ${syncLabel}`;
   if (syncEl) syncEl.textContent = syncLabel;
 };
@@ -4186,7 +4186,7 @@ searchFormulary = function (query, resultsBoxId, altBoxId, targetInputId) {
     const qty = Number(m.qty || 0);
     const badge = qty === 0 ? renderStatusBadge('Out of Stock') : qty <= (m.reorderLevel || 20) ? renderStatusBadge('Low Stock') : renderStatusBadge('In Stock');
     return `<div class="formulary-item" onclick="selectFormularyItem('${escapeHtml(m.name)}', '${targetInputId}', '${resultsBoxId}')">
-      <div><strong>${escapeHtml(m.name)}</strong> <small style="color:var(--text-secondary);">(${escapeHtml(m.therapeuticCategory)}) • PKR ${Number(m.unitCostPKR || 0)}</small></div>
+      <div><strong>${escapeHtml(m.name)}</strong> <small style="color:var(--text-secondary);">(${escapeHtml(m.therapeuticCategory)}) - PKR ${Number(m.unitCostPKR || 0)}</small></div>
       <div style="display:flex; align-items:center; gap:8px;"><span>Qty: <strong>${qty}</strong></span>${badge}</div>
     </div>`;
   }).join('');
@@ -4224,8 +4224,8 @@ populateReferralDoctors = function (dept) {
     return;
   }
   sel.innerHTML = docs.map(d => {
-    const days = Array.isArray(d.opdDays) && d.opdDays.length ? d.opdDays.join(', ') : 'Mon–Sat';
-    const room = d.roomNumber ? `${d.roomNumber} • ` : '';
+    const days = Array.isArray(d.opdDays) && d.opdDays.length ? d.opdDays.join(', ') : 'Mon-Sat';
+    const room = d.roomNumber ? `${d.roomNumber} - ` : '';
     return `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)} (${escapeHtml(room)}${escapeHtml(days)})</option>`;
   }).join('');
 };
@@ -4351,7 +4351,7 @@ function renderDutyRoster() {
   el.innerHTML = `<div class="panel-card">
     <div style="margin-bottom:12px;">Active Shift Right Now: ${renderStatusBadge(activeShift + ' Shift')}</div>
     <div class="table-responsive"><table class="data-table">
-      <thead><tr><th>Critical Hospital Zone</th><th class="${activeShift === 'Morning' ? 'shift-highlight' : ''}">Morning (08:00–14:00)</th><th class="${activeShift === 'Evening' ? 'shift-highlight' : ''}">Evening (14:00–20:00)</th><th class="${activeShift === 'Night' ? 'shift-highlight' : ''}">Night (20:00–08:00)</th></tr></thead>
+      <thead><tr><th>Critical Hospital Zone</th><th class="${activeShift === 'Morning' ? 'shift-highlight' : ''}">Morning (08:00-14:00)</th><th class="${activeShift === 'Evening' ? 'shift-highlight' : ''}">Evening (14:00-20:00)</th><th class="${activeShift === 'Night' ? 'shift-highlight' : ''}">Night (20:00-08:00)</th></tr></thead>
       <tbody>${zones.map(z => `<tr><td><strong>${escapeHtml(z[0])}</strong></td><td class="${activeShift === 'Morning' ? 'shift-highlight' : ''}">${escapeHtml(z[1])}</td><td class="${activeShift === 'Evening' ? 'shift-highlight' : ''}">${escapeHtml(z[2])}</td><td class="${activeShift === 'Night' ? 'shift-highlight' : ''}">${escapeHtml(z[3])}</td></tr>`).join('')}</tbody>
     </table></div>
   </div>`;
@@ -4442,3 +4442,812 @@ window.addEventListener('DOMContentLoaded', () => {
   seedAmbulances();
   updateAppVersionBadges();
 });
+
+
+/* ==========================================================================
+   ERP GOVERNANCE, TRUE URDU I18N, 22-DEPT 4-DOCTOR SEEDING,
+   INTERACTIVE AMBULANCE & ROOM EDITORS, PHARMACY VIEW & MULTI-STAGE ERP
+   ========================================================================== */
+
+// Add Procurement Officer role & 'pharmacy' view
+ROLE_POLICIES['Procurement Officer'] = {
+  views: ['dashboard', 'pharmacy', 'inventory', 'requisitions', 'facility-map', 'roster', 'ambulances', 'announcements', 'reports', 'settings'],
+  banner: {
+    badge: 'Procurement Officer',
+    title: 'Hospital Procurement & Supply Verification',
+    desc: 'Review line-item procurement requests from clinical and store staff before MS/DHO final approval.',
+    scope: 'Procurement Checker Scope'
+  },
+  permissions: {
+    addPatient: false, editPatient: false, deletePatient: false,
+    addStaff: false, deleteStaff: false,
+    addLab: false, editLab: false, deleteLab: false,
+    addRx: false, editRx: false, deleteRx: false,
+    addInventory: true, restockInventory: true, dispenseInventory: false, deleteInventory: false,
+    postAnnouncement: false, deleteAnnouncement: false,
+    manageEmailSettings: false, prioritizeClinical: null, manageClinicalStatus: false, submitRequisition: true
+  }
+};
+Object.keys(ROLE_POLICIES).forEach(r => {
+  if (['Super Admin', 'Hospital Admin', 'Doctor / Physician', 'Pharmacist', 'Inventory / Store Manager', 'Procurement Officer'].includes(r)) {
+    if (!ROLE_POLICIES[r].views.includes('pharmacy')) ROLE_POLICIES[r].views.push('pharmacy');
+  }
+});
+
+// 1. Complete Bilingual Patient Portal Translation (English / Urdu RTL)
+let portalLang = 'en';
+let currentPortalPatient = null;
+
+const PORTAL_I18N = {
+  en: {
+    portalTitle: 'Patient Health Portal',
+    helplineTitle: 'Government District Health Helpline: 1033',
+    helplineDesc: 'Free 24/7 patient advocacy, urgent ambulance triage & medication verification.',
+    printSummary: 'Print Summary',
+    langToggle: '\u0627\u0631\u062F\u0648 / English',
+    logout: 'Log Out',
+    assignedTo: 'Assigned to',
+    confirmedFollowUp: 'Confirmed Next Follow-Up',
+    atTime: 'at',
+    referralActive: 'Specialist Referral Active',
+    tabOverview: 'Overview & Vitals',
+    tabRx: 'Prescriptions',
+    tabLabs: 'Lab Reports',
+    tabGrievance: 'Report an Issue / Photo',
+    clinicalSummary: 'Clinical Summary & Vitals',
+    ageGender: 'Age / Gender',
+    male: 'Male',
+    female: 'Female',
+    visitType: 'Visit Type',
+    primaryDx: 'Primary Diagnosis',
+    evalProgress: 'Evaluation in progress',
+    bpPulse: 'BP / Pulse',
+    tempSpo2: 'Temp / SpO2',
+    docInstructions: "Doctor's Instructions",
+    myMeds: 'My Medications & Pharmacy Status',
+    noRx: 'No prescriptions issued yet.',
+    rxId: 'Rx ID',
+    medDosage: 'Medicine & Dosage',
+    pharmStatus: 'Pharmacy Status',
+    readyPickup: 'Ready for Pickup',
+    dispensed: 'Dispensed',
+    myLabs: 'My Diagnostic Lab Reports',
+    noLabs: 'No diagnostic lab tests ordered yet.',
+    testId: 'Test ID',
+    testName: 'Test Name',
+    result: 'Result',
+    status: 'Status',
+    pending: 'Pending',
+    submitGrievanceTitle: 'Submit a Grievance / Upload Photo Evidence',
+    domainLabel: 'Complaint Domain *',
+    selectDomain: '-- Select a Category Domain --',
+    issueLabel: 'Specific Issue *',
+    selectDomainFirst: '-- First select a domain above --',
+    detailsLabel: 'Details / Explanation *',
+    detailsPlaceholder: 'Describe your experience or feedback...',
+    photoLabel: 'Attach Photo Evidence (optional, up to 3 photos)',
+    submitTicketBtn: 'Submit Grievance Ticket',
+    timelineTitle: 'My Grievance Status & Timeline',
+    noTickets: 'No grievance tickets submitted.',
+    ticketWord: 'Ticket'
+  },
+  ur: {
+    portalTitle: '\u0645\u0631\u06CC\u0636 \u06A9\u0627 \u0635\u062D\u062A \u067E\u0648\u0631\u0679\u0644',
+    helplineTitle: '\u0633\u0631\u06A9\u0627\u0631\u06CC \u06C1\u06CC\u0644\u067E \u0644\u0627\u0626\u0646 1033',
+    helplineDesc: '24/7 \u0645\u0641\u062A \u0637\u0628\u06CC \u0631\u06C1\u0646\u0645\u0627\u0626\u06CC\u060C \u0627\u06CC\u0645\u0628\u0648\u0644\u06CC\u0646\u0633 \u0627\u0648\u0631 \u0627\u062F\u0648\u06CC\u0627\u062A \u06A9\u06CC \u062A\u0635\u062F\u06CC\u0642\u06D4',
+    printSummary: '\u062E\u0644\u0627\u0635\u06C1 \u067E\u0631\u0646\u0679 \u06A9\u0631\u06CC\u06BA',
+    langToggle: 'English / \u0627\u0631\u062F\u0648',
+    logout: '\u0644\u0627\u06AF \u0622\u0624\u0679',
+    assignedTo: '\u0645\u0639\u0627\u0644\u062C \u0688\u0627\u06A9\u0679\u0631',
+    confirmedFollowUp: '\u0627\u06AF\u0644\u06CC \u0645\u0644\u0627\u0642\u0627\u062A \u06A9\u06CC \u062A\u0627\u0631\u06CC\u062E',
+    atTime: '\u0628\u0648\u0642\u062A',
+    referralActive: '\u0645\u0627\u06C1\u0631 \u0688\u0627\u06A9\u0679\u0631 \u06A9\u0648 \u0631\u06CC\u0641\u0631 \u06A9\u06CC\u0627 \u06AF\u06CC\u0627',
+    tabOverview: '\u0637\u0628\u06CC \u062E\u0644\u0627\u0635\u06C1 \u0627\u0648\u0631 \u0639\u0644\u0627\u0645\u0627\u062A',
+    tabRx: '\u0627\u062F\u0648\u06CC\u0627\u062A / \u0646\u0633\u062E\u06C1 \u062C\u0627\u062A',
+    tabLabs: '\u0644\u06CC\u0628\u0627\u0631\u0679\u0631\u06CC \u0631\u067E\u0648\u0631\u0679\u0633',
+    tabGrievance: '\u0634\u06A9\u0627\u06CC\u062A \u06CC\u0627 \u062A\u0635\u0648\u06CC\u0631 \u062F\u0631\u062C \u06A9\u0631\u06CC\u06BA',
+    clinicalSummary: '\u0637\u0628\u06CC \u062E\u0644\u0627\u0635\u06C1 \u0627\u0648\u0631 \u062D\u06CC\u0627\u062A\u06CC\u0627\u062A\u06CC \u0639\u0644\u0627\u0645\u0627\u062A',
+    ageGender: '\u0639\u0645\u0631 / \u062C\u0646\u0633',
+    male: '\u0645\u0631\u062F',
+    female: '\u062E\u0627\u062A\u0648\u0646',
+    visitType: '\u0645\u0639\u0627\u0626\u0646\u06C1 \u06A9\u06CC \u0642\u0633\u0645',
+    primaryDx: '\u0628\u0646\u06CC\u0627\u062F\u06CC \u062A\u0634\u062E\u06CC\u0635',
+    evalProgress: '\u0637\u0628\u06CC \u062C\u0627\u0626\u0632\u06C1 \u062C\u0627\u0631\u06CC \u06C1\u06D2',
+    bpPulse: '\u0628\u0644\u0688 \u067E\u0631\u06CC\u0634\u0631 / \u0646\u0628\u0636',
+    tempSpo2: '\u062F\u0631\u062C\u06C1 \u062D\u0631\u0627\u0631\u062A / \u0622\u06A9\u0633\u06CC\u062C\u0646',
+    docInstructions: '\u0688\u0627\u06A9\u0679\u0631 \u06A9\u06CC \u06C1\u062F\u0627\u06CC\u0627\u062A',
+    myMeds: '\u0645\u06CC\u0631\u06CC \u0627\u062F\u0648\u06CC\u0627\u062A \u0627\u0648\u0631 \u0641\u0627\u0631\u0645\u06CC\u0633\u06CC \u06A9\u06CC \u0635\u0648\u0631\u062A\u062D\u0627\u0644',
+    noRx: '\u0627\u0628\u06BE\u06CC \u062A\u06A9 \u06A9\u0648\u0626\u06CC \u0646\u0633\u062E\u06C1 \u062C\u0627\u0631\u06CC \u0646\u06C1\u06CC\u06BA \u06C1\u0648\u0627\u06D4',
+    rxId: '\u0646\u0633\u062E\u06C1 \u0646\u0645\u0628\u0631',
+    medDosage: '\u062F\u0648\u0627 \u0627\u0648\u0631 \u062E\u0648\u0631\u0627\u06A9',
+    pharmStatus: '\u0641\u0627\u0631\u0645\u06CC\u0633\u06CC \u06A9\u06CC \u0635\u0648\u0631\u062A\u062D\u0627\u0644',
+    readyPickup: '\u0648\u0635\u0648\u0644\u06CC \u06A9\u06D2 \u0644\u06CC\u06D2 \u062A\u06CC\u0627\u0631',
+    dispensed: '\u062C\u0627\u0631\u06CC \u06A9\u0631 \u062F\u06CC \u06AF\u0626\u06CC',
+    myLabs: '\u0645\u06CC\u0631\u06CC \u0644\u06CC\u0628\u0627\u0631\u0679\u0631\u06CC \u0631\u067E\u0648\u0631\u0679\u0633',
+    noLabs: '\u0627\u0628\u06BE\u06CC \u062A\u06A9 \u06A9\u0648\u0626\u06CC \u0644\u06CC\u0628 \u0679\u06CC\u0633\u0679 \u0646\u06C1\u06CC\u06BA \u0644\u06A9\u06BE\u0627 \u06AF\u06CC\u0627\u06D4',
+    testId: '\u0679\u06CC\u0633\u0679 \u0646\u0645\u0628\u0631',
+    testName: '\u0679\u06CC\u0633\u0679 \u06A9\u0627 \u0646\u0627\u0645',
+    result: '\u0646\u062A\u06CC\u062C\u06C1',
+    status: '\u0635\u0648\u0631\u062A\u062D\u0627\u0644',
+    pending: '\u0632\u06CC\u0631 \u0627\u0644\u062A\u0648\u0627\u0621',
+    submitGrievanceTitle: '\u0634\u06A9\u0627\u06CC\u062A \u062F\u0631\u062C \u06A9\u0631\u06CC\u06BA / \u062A\u0635\u0648\u06CC\u0631 \u0627\u067E \u0644\u0648\u0688 \u06A9\u0631\u06CC\u06BA',
+    domainLabel: '\u0634\u06A9\u0627\u06CC\u062A \u06A9\u0627 \u0634\u0639\u0628\u06C1 *',
+    selectDomain: '-- \u0634\u0639\u0628\u06C1 \u0645\u0646\u062A\u062E\u0628 \u06A9\u0631\u06CC\u06BA --',
+    issueLabel: '\u0645\u062E\u0635\u0648\u0635 \u0645\u0633\u0626\u0644\u06C1 *',
+    selectDomainFirst: '-- \u067E\u06C1\u0644\u06D2 \u0627\u0648\u067E\u0631 \u0634\u0639\u0628\u06C1 \u0645\u0646\u062A\u062E\u0628 \u06A9\u0631\u06CC\u06BA --',
+    detailsLabel: '\u062A\u0641\u0635\u06CC\u0644\u0627\u062A *',
+    detailsPlaceholder: '\u0627\u067E\u0646\u0627 \u0645\u0633\u0626\u0644\u06C1 \u06CC\u0627 \u0631\u0627\u0626\u06D2 \u062A\u062D\u0631\u06CC\u0631 \u06A9\u0631\u06CC\u06BA...',
+    photoLabel: '\u062A\u0635\u0648\u06CC\u0631\u06CC \u062B\u0628\u0648\u062A \u0645\u0646\u0633\u0644\u06A9 \u06A9\u0631\u06CC\u06BA (\u0627\u062E\u062A\u06CC\u0627\u0631\u06CC\u060C \u0632\u06CC\u0627\u062F\u06C1 \u0633\u06D2 \u0632\u06CC\u0627\u062F\u06C1 3 \u062A\u0635\u0627\u0648\u06CC\u0631)',
+    submitTicketBtn: '\u0634\u06A9\u0627\u06CC\u062A \u062C\u0645\u0639 \u06A9\u0631\u0627\u0626\u06CC\u06BA',
+    timelineTitle: '\u0645\u06CC\u0631\u06CC \u0634\u06A9\u0627\u06CC\u0627\u062A \u0627\u0648\u0631 \u0679\u0627\u0626\u0645 \u0644\u0627\u0626\u0646',
+    noTickets: '\u0627\u0628\u06BE\u06CC \u062A\u06A9 \u06A9\u0648\u0626\u06CC \u0634\u06A9\u0627\u06CC\u062A \u062F\u0631\u062C \u0646\u06C1\u06CC\u06BA \u06A9\u06CC \u06AF\u0626\u06CC\u06D4',
+    ticketWord: '\u0679\u06A9\u0679'
+  }
+};
+
+togglePortalLanguage = function () {
+  portalLang = portalLang === 'en' ? 'ur' : 'en';
+  document.documentElement.setAttribute('dir', portalLang === 'ur' ? 'rtl' : 'ltr');
+  document.documentElement.setAttribute('lang', portalLang);
+  if (currentPortalPatient) renderPatientPortal(currentPortalPatient);
+  showStatusBanner(portalLang === 'ur' ? '\u0645\u0631\u06CC\u0636 \u067E\u0648\u0631\u0679\u0644 \u06A9\u06CC \u0632\u0628\u0627\u0646 \u0627\u0631\u062F\u0648 \u0645\u06CC\u06BA \u062A\u0628\u062F\u06CC\u0644 \u06A9\u0631 \u062F\u06CC \u06AF\u0626\u06CC \u06C1\u06D2\u06D4' : 'Patient portal language set to English.', false);
+};
+
+renderPatientPortal = function (patient) {
+  currentPortalPatient = patient;
+  const t = PORTAL_I18N[portalLang] || PORTAL_I18N.en;
+  const myLabs = appData.labOrders.filter(l => (l.patient || '').includes(patient.mrNumber) || (l.patient || '').includes(patient.name));
+  const myRx = appData.prescriptions.filter(r => (r.patient || '').includes(patient.mrNumber) || (r.patient || '').includes(patient.name));
+  const myComplaints = (appData.patientComplaints || []).filter(c => c.mrNumber === patient.mrNumber);
+  pendingPatientPhotos = [];
+
+  const container = document.getElementById('patient-portal-content');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div class="helpline-banner">
+      <div>
+        <strong>${escapeHtml(t.helplineTitle)}</strong>
+        <div>${escapeHtml(t.helplineDesc)}</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="window.print()" style="background:#fff; color:#0b4fb3;">${escapeHtml(t.printSummary)}</button>
+        <button class="btn btn-secondary btn-sm" onclick="togglePortalLanguage()" style="background:#fff; color:#0b4fb3;">${escapeHtml(t.langToggle)}</button>
+      </div>
+    </div>
+
+    <div class="patient-portal-card" style="border-left: 4px solid var(--primary-blue);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+        <div>
+          <span class="mono-id">${escapeHtml(patient.mrNumber)}</span>
+          <h2 style="color:var(--primary-blue); margin:4px 0;">${escapeHtml(patient.name)}</h2>
+          <p style="font-size:0.9rem; color:var(--text-secondary);">
+            ${escapeHtml(t.assignedTo)}: <strong>${escapeHtml(patient.doctor)}</strong> (${escapeHtml(patient.department)}) &bull; ${escapeHtml(patient.ward || 'OPD-General')}
+          </p>
+        </div>
+        <div>${renderStatusBadge(patient.status)}</div>
+      </div>
+      ${patient.followUpDate ? `<div style="margin-top:12px; padding:10px 14px; background:var(--color-success-bg); color:var(--color-success); border-radius:8px; font-size:0.88rem; font-weight:600;">${escapeHtml(t.confirmedFollowUp)}: ${formatDate(patient.followUpDate)} ${escapeHtml(t.atTime)} ${escapeHtml(patient.followUpTime || '10:00 AM')}</div>` : ''}
+      ${patient.referredTo ? `<div style="margin-top:8px; padding:10px 14px; background:var(--color-info-bg); color:var(--color-info); border-radius:8px; font-size:0.86rem;">${escapeHtml(t.referralActive)}: <strong>${escapeHtml(patient.referredTo)}</strong> (${escapeHtml(patient.referralDept || '')})</div>` : ''}
+    </div>
+
+    <div class="sa-tabs" role="tablist" style="margin-bottom:16px;">
+      <button class="sa-tab pp-tab-btn active" onclick="switchPatientPortalTab('pp-tab-overview', this)">${escapeHtml(t.tabOverview)}</button>
+      <button class="sa-tab pp-tab-btn" onclick="switchPatientPortalTab('pp-tab-rx', this)">${escapeHtml(t.tabRx)} (${myRx.length})</button>
+      <button class="sa-tab pp-tab-btn" onclick="switchPatientPortalTab('pp-tab-labs', this)">${escapeHtml(t.tabLabs)} (${myLabs.length})</button>
+      <button class="sa-tab pp-tab-btn" onclick="switchPatientPortalTab('pp-tab-grievance', this)">${escapeHtml(t.tabGrievance)}</button>
+    </div>
+
+    <div id="pp-tab-overview" class="patient-portal-card">
+      <h3>${escapeHtml(t.clinicalSummary)}</h3>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-top:10px; font-size:0.9rem;">
+        <div><strong>${escapeHtml(t.ageGender)}:</strong> ${Number(patient.age || 0)}y / ${patient.gender === 'F' || patient.gender === 'Female' ? escapeHtml(t.female) : escapeHtml(t.male)}</div>
+        <div><strong>${escapeHtml(t.visitType)}:</strong> ${escapeHtml(patient.visitType)}</div>
+        <div><strong>${escapeHtml(t.primaryDx)}:</strong> ${escapeHtml(patient.diagnosis || t.evalProgress)}</div>
+        <div><strong>${escapeHtml(t.bpPulse)}:</strong> ${escapeHtml((patient.vitals && patient.vitals.bp) || '-')} / ${escapeHtml((patient.vitals && patient.vitals.pulse) || '-')}</div>
+        <div><strong>${escapeHtml(t.tempSpo2)}:</strong> ${escapeHtml((patient.vitals && patient.vitals.temp) || '-')} &deg;F / ${escapeHtml((patient.vitals && patient.vitals.spo2) || '-')}</div>
+      </div>
+      ${patient.treatmentNotes ? `<div style="margin-top:12px; font-size:0.88rem; background:var(--bg-subtle); padding:12px; border-radius:8px;"><strong>${escapeHtml(t.docInstructions)}:</strong> ${escapeHtml(patient.treatmentNotes)}</div>` : ''}
+    </div>
+
+    <div id="pp-tab-rx" class="patient-portal-card hidden">
+      <h3>${escapeHtml(t.myMeds)}</h3>
+      ${myRx.length === 0 ? `<p style="color:var(--text-secondary);">${escapeHtml(t.noRx)}</p>` :
+        `<div class="table-responsive"><table class="data-table" style="width:100%;"><thead><tr><th>${escapeHtml(t.rxId)}</th><th>${escapeHtml(t.medDosage)}</th><th>${escapeHtml(t.pharmStatus)}</th></tr></thead><tbody>` +
+        myRx.map(r => `<tr><td><span class="mono-id">${escapeHtml(r.rxId)}</span></td><td>${escapeHtml(r.medication)}</td><td>${renderStatusBadge(r.status === 'Dispensed' ? t.dispensed : t.readyPickup)}</td></tr>`).join('') +
+        '</tbody></table></div>'}
+    </div>
+
+    <div id="pp-tab-labs" class="patient-portal-card hidden">
+      <h3>${escapeHtml(t.myLabs)}</h3>
+      ${myLabs.length === 0 ? `<p style="color:var(--text-secondary);">${escapeHtml(t.noLabs)}</p>` :
+        `<div class="table-responsive"><table class="data-table" style="width:100%;"><thead><tr><th>${escapeHtml(t.testId)}</th><th>${escapeHtml(t.testName)}</th><th>${escapeHtml(t.result)}</th><th>${escapeHtml(t.status)}</th></tr></thead><tbody>` +
+        myLabs.map(l => `<tr><td><span class="mono-id">${escapeHtml(l.testId)}</span></td><td>${escapeHtml(l.testName)}</td><td>${l.resultValue ? `${escapeHtml(l.resultValue)} ${escapeHtml(l.resultUnit || '')} (${escapeHtml(l.abnormalFlag || 'Normal')})` : escapeHtml(t.pending)}</td><td>${renderStatusBadge(l.status)}</td></tr>`).join('') +
+        '</tbody></table></div>'}
+    </div>
+
+    <div id="pp-tab-grievance" class="hidden">
+      <div class="patient-portal-card">
+        <h3>${escapeHtml(t.submitGrievanceTitle)}</h3>
+        <form onsubmit="submitPatientComplaintWithPhotos(event, '${escapeHtml(patient.mrNumber)}')" style="margin-top:12px;">
+          <div class="form-group"><label for="pc-domain">${escapeHtml(t.domainLabel)}</label>
+            <select id="pc-domain" required onchange="updateComplaintCategories()">
+              <option value="">${escapeHtml(t.selectDomain)}</option>
+              <option value="Clinical Care and Safety">Clinical Care and Safety</option>
+              <option value="Communication and Staff Interactions">Communication and Staff Interactions</option>
+              <option value="Hospital Operations and Billing">Hospital Operations and Billing</option>
+              <option value="Environment and Comfort">Environment and Comfort</option>
+            </select>
+          </div>
+          <div class="form-group"><label for="pc-category">${escapeHtml(t.issueLabel)}</label><select id="pc-category" required><option value="">${escapeHtml(t.selectDomainFirst)}</option></select></div>
+          <div class="form-group">
+            <label for="pc-details">${escapeHtml(t.detailsLabel)}</label>
+            <textarea id="pc-details" rows="3" maxlength="600" oninput="document.getElementById('char-counter').textContent = this.value.length + ' / 600'" placeholder="${escapeHtml(t.detailsPlaceholder)}" required></textarea>
+            <small id="char-counter" style="color:var(--text-secondary); float:right;">0 / 600</small>
+          </div>
+          <div class="form-group">
+            <label for="pc-photos">${escapeHtml(t.photoLabel)}</label>
+            <input type="file" id="pc-photos" accept="image/*" multiple onchange="handleGrievancePhotoSelect(event, 'pc-photo-previews', 'patient')" />
+            <div id="pc-photo-previews" class="photo-preview-grid"></div>
+          </div>
+          <button type="submit" class="btn btn-primary">${escapeHtml(t.submitTicketBtn)}</button>
+        </form>
+      </div>
+
+      <div class="patient-portal-card">
+        <h3>${escapeHtml(t.timelineTitle)}</h3>
+        ${myComplaints.length === 0 ? `<p style="color:var(--text-secondary);">${escapeHtml(t.noTickets)}</p>` :
+          myComplaints.map(c => `
+            <div style="padding:10px 12px; background:var(--bg-subtle); border-radius:8px; border:1px solid var(--border-color); margin-bottom:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>${escapeHtml(t.ticketWord)} #${Number(c.id)} &bull; ${escapeHtml(c.domain)}</strong>
+                ${renderStatusBadge(c.status)}
+              </div>
+              <div style="font-size:0.84rem; margin-top:4px; color:var(--text-secondary);">${escapeHtml(c.category)}: "${escapeHtml(c.details)}"</div>
+              ${Array.isArray(c.photos) && c.photos.length ? `<div class="photo-preview-grid" style="margin-top:8px;">${c.photos.map(src => `<div class="photo-thumb-item"><img src="${src}" alt="Evidence" onclick="openPhotoLightbox('${src}')" /></div>`).join('')}</div>` : ''}
+            </div>
+          `).join('')}
+      </div>
+    </div>
+  `;
+};
+
+// 2. Auto-Derived Emails + 22-Department (4 Doctors/Dept) & 10-Ward (4 Nurses/Ward) Seeding
+function deriveStaffEmail(fullName) {
+  const cleaned = String(fullName || '').replace(/^(dr\.?|prof\.?|mr\.?|mrs\.?|ms\.?|nurse)\s+/i, '').trim().toLowerCase();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  const first = (parts[0] || 'staff').replace(/[^a-z0-9]/g, '');
+  const last = (parts[1] || parts[0] || 'dhq').replace(/[^a-z0-9]/g, '');
+  return `${first}.${last}@sehat.gov.pk`;
+}
+
+async function ensureDHQSeedData() {
+  if (!appData.staff) appData.staff = [];
+  let users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+  const defaultHash = await hashPassword('Sehat@2026');
+
+  const registerStaffLogin = (name, email, role, hospital) => {
+    const normEmail = email.toLowerCase();
+    syncStaffAccountLocal({ name, email: normEmail, password: 'Sehat@2026', role, hospital });
+    if (!users.some(u => u.email && u.email.toLowerCase() === normEmail)) {
+      users.push({ id: 'USR-' + normEmail, name, role: normalizeRole(role), hospital, email: normEmail, passwordHash: defaultHash, verified: true });
+    }
+  };
+
+  // Auto-derive emails for existing Supabase staff rows if blank
+  appData.staff.forEach(s => {
+    if (!s.email) s.email = deriveStaffEmail(s.name);
+    if (!s.staffPassword) s.staffPassword = 'Sehat@2026';
+    if (!s.opdDays) s.opdDays = ['Mon', 'Wed', 'Fri'];
+    if (!s.opdTiming) s.opdTiming = '09:00 AM - 02:00 PM';
+    registerStaffLogin(s.name, s.email, s.role, s.hospital || 'DHQ Hospital Haripur');
+  });
+
+  // 22 Departments x 4 Doctors = 88 Doctors
+  const depts22 = [
+    'General Medicine', 'Cardiology', 'Gastroenterology & Hepatology', 'Pulmonology / Chest Medicine',
+    'Nephrology', 'Neurology', 'Endocrinology & Diabetes', 'Dermatology', 'Psychiatry & Behavioral Health',
+    'Oncology', 'General Surgery', 'Orthopedics & Trauma', 'Neurosurgery', 'Urology',
+    'ENT (Otorhinolaryngology)', 'Ophthalmology (Eye)', 'Dentistry & Maxillofacial Surgery',
+    'Gynecology & Obstetrics', 'Pediatrics & Neonatology', 'Emergency & Trauma (ER)',
+    'Anesthesiology & ICU', 'Radiology & Imaging'
+  ];
+  const firstNames = ['Ahmed', 'Ayesha', 'Bilal', 'Sadia', 'Usman', 'Hina', 'Kamran', 'Zainab', 'Tariq', 'Farah', 'Hamza', 'Nadia', 'Salman', 'Mariam', 'Faisal', 'Rabia'];
+  const lastNames = ['Khan', 'Siddiqui', 'Mahmood', 'Qureshi', 'Jadoon', 'Yousafzai', 'Bukhari', 'Pervez', 'Awan', 'Abbasi', 'Riaz', 'Javed'];
+  const daySets = [['Mon', 'Wed', 'Fri'], ['Tue', 'Thu', 'Sat'], ['Mon', 'Thu'], ['Tue', 'Fri']];
+
+  let stfSeq = 301;
+  depts22.forEach((dept, dIdx) => {
+    const existingCount = appData.staff.filter(s => isDoctorStaff(s) && s.specialization === dept).length;
+    for (let i = existingCount; i < 4; i++) {
+      const fn = firstNames[(dIdx * 4 + i) % firstNames.length];
+      const ln = lastNames[(dIdx + i * 3) % lastNames.length];
+      const name = `Dr. ${fn} ${ln}`;
+      const deptSlug = dept.split(/[\s/&]+/)[0].toLowerCase().replace(/[^a-z]/g, '');
+      const email = `dr.${fn.toLowerCase()}.${deptSlug}${i + 1}@sehat.gov.pk`;
+      const staffId = `STF-${stfSeq++}`;
+      const opdDays = daySets[i % daySets.length];
+      appData.staff.push({
+        id: 50000 + stfSeq, staffId, name, role: `Consultant (${dept.split(' ')[0]})`,
+        specialization: dept, hospital: 'DHQ Hospital Haripur', phone: `0300-${5100000 + stfSeq}`,
+        email, staffPassword: 'Sehat@2026', opdDays, opdTiming: '09:00 AM - 02:00 PM',
+        roomNumber: `Room ${101 + (dIdx % 20)}`, onDuty: true
+      });
+      registerStaffLogin(name, email, 'Doctor / Physician', 'DHQ Hospital Haripur');
+    }
+  });
+
+  // 10 Wards x 4 Nurses = 40 Ward Nurses
+  const wards10 = [
+    'Male Medical Ward', 'Female Medical Ward', 'Surgical Ward', 'Orthopedic Ward',
+    'Gynae & Labour Ward', 'Pediatric Ward', 'Cardiac Care Unit (CCU)',
+    'Medical/Surgical ICU', 'Emergency & Trauma Bay', 'Eye & ENT Ward'
+  ];
+  wards10.forEach((ward, wIdx) => {
+    const existingNurses = appData.staff.filter(s => (s.role || '').toLowerCase().includes('nurse') && s.hospital === ward).length;
+    for (let n = existingNurses; n < 4; n++) {
+      const nurseName = `Nurse ${firstNames[(wIdx + n + 3) % firstNames.length]} ${lastNames[(wIdx * 2 + n) % lastNames.length]}`;
+      const email = `nurse.${wIdx + 1}.${n + 1}@sehat.gov.pk`;
+      const staffId = `STF-${stfSeq++}`;
+      appData.staff.push({
+        id: 60000 + stfSeq, staffId, name: nurseName, role: 'Ward Nurse',
+        specialization: ward, hospital: ward, phone: `0301-${5200000 + stfSeq}`,
+        email, staffPassword: 'Sehat@2026', opdDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+        opdTiming: 'Shift Roster', onDuty: true
+      });
+      registerStaffLogin(nurseName, email, 'Nurse / Triage', 'DHQ Hospital Haripur');
+    }
+  });
+
+  // Procurement Officer
+  if (!appData.staff.some(s => s.email === 'procurement.officer@sehat.gov.pk')) {
+    appData.staff.unshift({
+      id: 70001, staffId: 'STF-299', name: 'Mr. Tariq Mehmood', role: 'Procurement Officer',
+      specialization: 'Supply Chain & Procurement', hospital: 'DHQ Hospital Haripur',
+      phone: '0300-5990299', email: 'procurement.officer@sehat.gov.pk', staffPassword: 'Sehat@2026',
+      opdDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], opdTiming: '08:00 AM - 04:00 PM', onDuty: true
+    });
+  }
+  registerStaffLogin('Mr. Tariq Mehmood', 'procurement.officer@sehat.gov.pk', 'Procurement Officer', 'DHQ Hospital Haripur');
+
+  localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+  saveData();
+}
+
+// Execute ensureDHQSeedData AFTER syncFromSupabase completes
+const _origSyncSb = syncFromSupabase;
+syncFromSupabase = async function () {
+  const res = await _origSyncSb();
+  await ensureDHQSeedData();
+  renderStaffTable();
+  populateDynamicDropdowns();
+  return res;
+};
+
+// Fix Staff Directory Column Alignment + OPD Schedule + OPD Day Filter
+renderStaffTable = function () {
+  const tbody = document.getElementById('staff-table-body');
+  if (!tbody) return;
+  const perms = currentRolePolicy.permissions;
+  const session = getCurrentSession() || {};
+  const canManageCreds = isAdminRole(session.role);
+  const credsHdr = document.getElementById('staff-creds-col-hdr');
+  if (credsHdr) credsHdr.classList.toggle('hidden', !canManageCreds);
+
+  const dayFilter = document.getElementById('staff-opd-day-filter')?.value || 'All';
+  let list = appData.staff || [];
+  if (dayFilter !== 'All') {
+    list = list.filter(s => Array.isArray(s.opdDays) && s.opdDays.includes(dayFilter));
+  }
+
+  const colSpan = canManageCreds ? 10 : 9;
+  if (list.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members found for the selected filter.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.slice(0, 120).map(s => {
+    const actions = [];
+    if (perms.addStaff) actions.push(`<button class="btn btn-secondary btn-sm" onclick="openStaffEditModal(${Number(s.id)})">Edit Role / Dept</button>`);
+    if (perms.deleteStaff) actions.push(`<button class="btn-danger-outline" onclick="removeStaffAndVacateRoom(${Number(s.id)}, '${escapeHtml(s.name)}')">Remove</button>`);
+    const actionHtml = actions.length ? `<div class="actions-container">${actions.join(' ')}</div>` : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
+
+    const daysHtml = (Array.isArray(s.opdDays) && s.opdDays.length)
+      ? s.opdDays.map(d => `<span class="opd-day-badge">${escapeHtml(d)}</span>`).join('')
+      : '<span style="color:var(--text-secondary); font-size:0.78rem;">Shift</span>';
+
+    let credsCellHtml = '';
+    if (canManageCreds) {
+      const creds = getStaffCredentials(s);
+      const maskedText = creds.password ? 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢' : 'Not set';
+      credsCellHtml = `<td data-label="Account Credentials">
+        <div class="staff-creds-cell">
+          <small style="color:var(--text-secondary); display:block;">${escapeHtml(creds.email || deriveStaffEmail(s.name))}</small>
+          <div style="display:inline-flex; align-items:center; gap:4px; margin-top:2px;">
+            <code id="stf-pw-mask-${Number(s.id)}" data-masked="true" style="font-size:0.78rem;">${maskedText}</code>
+            <button type="button" class="icon-btn" style="padding:2px;" onclick="toggleTableStaffPw(${Number(s.id)}, this)" aria-label="Show / Hide Password">${EYE_OPEN_SVG}</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.72rem;" onclick="openStaffEditModal(${Number(s.id)})">Reset</button>
+          </div>
+        </div>
+      </td>`;
+    }
+
+    return `<tr>
+      <td><span class="mono-id">${escapeHtml(s.staffId)}</span></td>
+      <td><strong>${escapeHtml(s.name)}</strong></td>
+      <td>${escapeHtml(s.role)}</td>
+      <td>${escapeHtml(s.specialization)}</td>
+      <td>${daysHtml}<div style="font-size:0.72rem; color:var(--text-secondary);">${escapeHtml(s.opdTiming || '')}</div></td>
+      <td>${escapeHtml(s.hospital)}</td>
+      <td>${escapeHtml(s.phone)}</td>
+      ${credsCellHtml}
+      <td>${renderStatusBadge(s.onDuty === false ? 'Off Duty' : 'On Duty')}</td>
+      <td>${actionHtml}</td>
+    </tr>`;
+  }).join('');
+};
+
+async function removeStaffAndVacateRoom(staffId, name) {
+  await deleteRecord('staff', staffId, name);
+  if (appData.facilityRooms) {
+    appData.facilityRooms.forEach(r => {
+      if ((r.assignedStaff || '').toLowerCase() === (name || '').toLowerCase()) {
+        r.assignedStaff = 'Vacant (Staff Resigned / Transferred)';
+      }
+    });
+    saveData();
+  }
+}
+
+// 3. Interactive Ambulance Dispatch Editor
+renderAmbulanceFleet = function () {
+  seedAmbulances();
+  const el = document.getElementById('ambulances-content');
+  const toolbar = document.getElementById('ambulance-toolbar');
+  if (!el) return;
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  const isAdmin = isAdminRole(role);
+  const canUpdate = isAdmin || role === 'Doctor / Physician' || role === 'Nurse / Triage';
+
+  if (toolbar) toolbar.innerHTML = isAdmin ? `<button class="btn btn-primary btn-sm" onclick="addAmbulanceUnit()">+ Add Ambulance Unit</button>` : '';
+
+  el.innerHTML = `<div class="amb-grid">${appData.ambulances.map(a => {
+    const statusMap = { Ready: 'badge-green', Outbound: 'badge-amber', Inbound: 'badge-blue', Hold: 'badge-red' };
+    let missionInfo = a.note || '';
+    if (a.status === 'Outbound' && a.destination) missionInfo = `Route: ${a.destination}${a.patientCase ? ' | ' + a.patientCase : ''}`;
+    if (a.status === 'Inbound' && a.origin) missionInfo = `From: ${a.origin} | ETA: ${a.eta || '?'} min`;
+    if (a.status === 'Hold' && a.holdReason) missionInfo = `Hold: ${a.holdReason}${a.readyTime ? ' (Ready: ' + a.readyTime + ')' : ''}`;
+
+    const editBtn = canUpdate ? `<button class="btn btn-secondary btn-sm" style="margin-top:8px; width:100%;" onclick="openAmbulanceEditModal('${escapeHtml(a.id)}')">Update Dispatch / Edit</button>` : '';
+    return `<div class="amb-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span class="mono-id">${escapeHtml(a.id)}</span>
+        <span class="sehat-badge ${statusMap[a.status] || 'badge-grey'}">${escapeHtml(a.status)}</span>
+      </div>
+      <strong>${escapeHtml(a.type)}</strong> <small style="color:var(--text-secondary);">(${escapeHtml(a.plate)})</small>
+      <div style="font-size:0.8rem; color:var(--text-secondary); margin-top:4px;">${escapeHtml(a.driver)} &bull; ${escapeHtml(a.emt)}</div>
+      <div style="font-size:0.78rem; margin-top:4px; color:var(--text-primary);">${escapeHtml(missionInfo)}</div>
+      ${editBtn}
+    </div>`;
+  }).join('')}</div>`;
+};
+
+function openAmbulanceEditModal(ambId) {
+  const a = (appData.ambulances || []).find(x => x.id === ambId);
+  if (!a) return;
+  document.getElementById('ae-amb-id').value = ambId;
+  document.getElementById('ae-unit-label').value = `${a.id} â€” ${a.type}`;
+  document.getElementById('ae-status').value = a.status || 'Ready';
+  document.getElementById('ae-destination').value = a.destination || '';
+  document.getElementById('ae-patient-case').value = a.patientCase || '';
+  document.getElementById('ae-dispatch-time').value = a.dispatchTime || '';
+  document.getElementById('ae-origin').value = a.origin || '';
+  document.getElementById('ae-eta').value = a.eta || '';
+  document.getElementById('ae-triage-bay').value = a.triageBay || '';
+  document.getElementById('ae-hold-reason').value = a.holdReason || 'Mechanical Maintenance';
+  document.getElementById('ae-ready-time').value = a.readyTime || '';
+  document.getElementById('ae-driver').value = a.driver || '';
+  document.getElementById('ae-emt').value = a.emt || '';
+  document.getElementById('ae-plate').value = a.plate || '';
+  toggleAmbulanceStatusFields(a.status || 'Ready');
+  openModal('ambulance-edit-modal');
+}
+
+function toggleAmbulanceStatusFields(status) {
+  document.getElementById('ae-outbound-fields').classList.toggle('hidden', status !== 'Outbound');
+  document.getElementById('ae-inbound-fields').classList.toggle('hidden', status !== 'Inbound');
+  document.getElementById('ae-hold-fields').classList.toggle('hidden', status !== 'Hold');
+}
+
+function saveAmbulanceEdit(event) {
+  event.preventDefault();
+  const id = document.getElementById('ae-amb-id').value;
+  const a = (appData.ambulances || []).find(x => x.id === id);
+  if (!a) return;
+  a.status = document.getElementById('ae-status').value;
+  a.destination = document.getElementById('ae-destination').value.trim();
+  a.patientCase = document.getElementById('ae-patient-case').value.trim();
+  a.dispatchTime = document.getElementById('ae-dispatch-time').value.trim();
+  a.origin = document.getElementById('ae-origin').value.trim();
+  a.eta = document.getElementById('ae-eta').value.trim();
+  a.triageBay = document.getElementById('ae-triage-bay').value.trim();
+  a.holdReason = document.getElementById('ae-hold-reason').value;
+  a.readyTime = document.getElementById('ae-ready-time').value.trim();
+  a.driver = document.getElementById('ae-driver').value.trim();
+  a.emt = document.getElementById('ae-emt').value.trim();
+  a.plate = document.getElementById('ae-plate').value.trim();
+  saveData();
+  closeModal('ambulance-edit-modal');
+  renderAmbulanceFleet();
+  showStatusBanner(`Updated ${a.id} dispatch status to ${a.status}.`, false);
+}
+
+// 4. Interactive Office & Facility Map Editor (#room-edit-modal)
+renderFacilityMap = function () {
+  seedFacilityRooms();
+  const container = document.getElementById('facility-map-content');
+  const toolbar = document.getElementById('facility-map-toolbar');
+  if (!container) return;
+  const session = getCurrentSession() || {};
+  const isAdmin = isAdminRole(session.role);
+  if (toolbar) {
+    toolbar.innerHTML = isAdmin
+      ? `<button class="btn btn-primary btn-sm" onclick="addFacilityRoomPrompt()">+ Add Room / Office</button>`
+      : `<button class="btn btn-secondary btn-sm" onclick="requestRoomChangePrompt()">Request Room / Office Change</button>`;
+  }
+
+  const floors = ['Ground Floor', 'First Floor', 'Second Floor', 'Emergency Wing', 'Admin Block'];
+  container.innerHTML = floors.map(floor => {
+    const rooms = appData.facilityRooms.filter(r => r.floor === floor);
+    if (rooms.length === 0) return '';
+    return `<div class="panel-card" style="margin-bottom:14px;">
+      <h3 style="color:var(--primary-blue); margin-bottom:8px;">${escapeHtml(floor)}</h3>
+      <div class="floor-grid">
+        ${rooms.map(r => {
+          const cls = r.status === 'Permanently Closed' ? 'closed-perm' : r.status === 'Temporarily Closed' ? 'closed-temp' : 'open-room';
+          const adminBtns = isAdmin ? `<div style="display:flex; gap:6px; margin-top:6px;">
+            <button class="btn btn-secondary btn-sm" onclick="openRoomEditModal(${Number(r.id)})">Edit Room / Staff</button>
+          </div>` : '';
+          return `<div class="room-card ${cls}">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="mono-id">${escapeHtml(r.roomNumber)}</span>
+              ${renderStatusBadge(r.status)}
+            </div>
+            <strong>${escapeHtml(r.department)}</strong>
+            <div style="font-size:0.8rem; color:var(--text-secondary);">Staff: ${escapeHtml(r.assignedStaff)} &bull; Ext: ${escapeHtml(r.intercom)}</div>
+            ${r.reason ? `<small style="color:var(--color-warning);">Note: ${escapeHtml(r.reason)}</small>` : ''}
+            ${adminBtns}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }).join('');
+};
+
+function openRoomEditModal(roomId) {
+  const r = (appData.facilityRooms || []).find(x => x.id === roomId);
+  if (!r) return;
+  document.getElementById('re-room-id').value = roomId;
+  document.getElementById('re-room-num').value = r.roomNumber;
+  document.getElementById('re-floor').value = r.floor;
+  document.getElementById('re-dept').value = r.department;
+  document.getElementById('re-intercom').value = r.intercom;
+  document.getElementById('re-status').value = r.status;
+  document.getElementById('re-reason').value = r.reason || '';
+
+  const staffSel = document.getElementById('re-staff');
+  if (staffSel) {
+    const opts = ['<option value="Vacant (Staff Resigned / Transferred)">Vacant (Staff Resigned / Transferred)</option>']
+      .concat((appData.staff || []).map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)} (${escapeHtml(s.role)})</option>`));
+    staffSel.innerHTML = opts.join('');
+    staffSel.value = r.assignedStaff || 'Vacant (Staff Resigned / Transferred)';
+  }
+  openModal('room-edit-modal');
+}
+
+function saveRoomEdit(event) {
+  event.preventDefault();
+  const id = Number(document.getElementById('re-room-id').value);
+  const r = (appData.facilityRooms || []).find(x => x.id === id);
+  if (!r) return;
+  r.roomNumber = document.getElementById('re-room-num').value.trim();
+  r.floor = document.getElementById('re-floor').value;
+  r.department = document.getElementById('re-dept').value.trim();
+  r.intercom = document.getElementById('re-intercom').value.trim();
+  r.assignedStaff = document.getElementById('re-staff').value;
+  r.status = document.getElementById('re-status').value;
+  r.reason = document.getElementById('re-reason').value.trim();
+  saveData(); closeModal('room-edit-modal'); renderFacilityMap();
+  showStatusBanner(`Updated ${r.roomNumber} (${r.status}).`, false);
+}
+
+// 5. Pharmacy Formulary View & Multi-Stage ERP Procurement & External Referrals
+function renderPharmacyFormularyView() {
+  seedPakistaniFormulary();
+  const tbody = document.getElementById('pharmacy-formulary-body');
+  if (!tbody) return;
+  const q = (document.getElementById('pharmacy-search-input')?.value || '').trim().toLowerCase();
+  const all = appData.pharmacyMedicines || [];
+  const filtered = q ? all.filter(m => (m.name || '').toLowerCase().includes(q) || (m.therapeuticCategory || '').toLowerCase().includes(q)) : all;
+
+  const totalVal = all.reduce((s, m) => s + (Number(m.qty || 0) * Number(m.unitCostPKR || 0)), 0);
+  const kpi = document.getElementById('pharm-valuation-kpi');
+  if (kpi) kpi.textContent = formatCurrencyPKR(totalVal);
+
+  tbody.innerHTML = filtered.slice(0, 160).map(m => {
+    const qty = Number(m.qty || 0);
+    const cost = Number(m.unitCostPKR || 0);
+    const st = qty === 0 ? 'Out of Stock' : qty <= 20 ? 'Low Stock' : 'In Stock';
+    return `<tr>
+      <td><span class="mono-id">${escapeHtml(m.code)}</span></td>
+      <td><strong>${escapeHtml(m.name)}</strong></td>
+      <td>${escapeHtml(m.therapeuticCategory)}</td>
+      <td><code>${escapeHtml(m.batchNo)}</code><br><small>${formatDate(m.expiryDate)}</small></td>
+      <td>${formatCurrencyPKR(cost)}</td>
+      <td><strong>${qty}</strong></td>
+      <td>${formatCurrencyPKR(qty * cost)}</td>
+      <td>${renderStatusBadge(st)}</td>
+    </tr>`;
+  }).join('');
+}
+
+let pendingProcurementLines = [];
+function openProcurementModal() {
+  pendingProcurementLines = [];
+  populateProcurementCatalog('Central Inventory');
+  renderProcurementLinesPreview();
+  openModal('procurement-modal');
+}
+
+function populateProcurementCatalog(source) {
+  const sel = document.getElementById('proc-item-select');
+  if (!sel) return;
+  const list = source === 'Pharmacy Formulary' ? (appData.pharmacyMedicines || []) : (appData.inventory || []);
+  sel.innerHTML = list.map(i => `<option value="${escapeHtml(i.code)}" data-name="${escapeHtml(i.name)}" data-cost="${Number(i.unitCostPKR || 50)}">${escapeHtml(i.name)} (PKR ${Number(i.unitCostPKR || 50)} / unit)</option>`).join('');
+}
+
+function addProcurementLineItem() {
+  const sel = document.getElementById('proc-item-select');
+  const qty = Number(document.getElementById('proc-item-qty').value || 1);
+  if (!sel || !sel.value) return;
+  const opt = sel.options[sel.selectedIndex];
+  pendingProcurementLines.push({
+    code: sel.value,
+    name: opt.getAttribute('data-name') || sel.value,
+    unitCost: Number(opt.getAttribute('data-cost') || 50),
+    qty,
+    approved: true
+  });
+  renderProcurementLinesPreview();
+}
+
+function renderProcurementLinesPreview() {
+  const el = document.getElementById('proc-lines-preview');
+  if (!el) return;
+  if (pendingProcurementLines.length === 0) { el.innerHTML = 'No line items added yet.'; return; }
+  const total = pendingProcurementLines.reduce((s, l) => s + l.unitCost * l.qty, 0);
+  el.innerHTML = pendingProcurementLines.map((l, idx) => `<div>${idx + 1}. <strong>${escapeHtml(l.name)}</strong> &times; ${l.qty} (${formatCurrencyPKR(l.unitCost * l.qty)})</div>`).join('') +
+    `<div style="margin-top:6px; font-weight:700;">Total Estimated Cost: ${formatCurrencyPKR(total)}</div>`;
+}
+
+function submitProcurementRequest(event) {
+  event.preventDefault();
+  if (pendingProcurementLines.length === 0) { showStatusBanner('Add at least one line item first.', false); return; }
+  const session = getCurrentSession() || {};
+  const source = document.getElementById('proc-source').value;
+  const cost = pendingProcurementLines.reduce((s, l) => s + l.unitCost * l.qty, 0);
+  const req = {
+    id: Date.now(),
+    reqId: `REQ-${new Date().getFullYear()}-${10 + (appData.requisitions || []).length}`,
+    category: `Procurement (${source})`,
+    source,
+    lineItems: [...pendingProcurementLines],
+    description: `${pendingProcurementLines.length} line items: ` + pendingProcurementLines.map(l => `${l.name} x${l.qty}`).join(', ') + ` | ${document.getElementById('proc-justification').value.trim()}`,
+    cost,
+    priority: document.getElementById('proc-priority').value,
+    submittedBy: session.name || 'Staff',
+    status: 'Pending Procurement Review',
+    date: new Date().toISOString().split('T')[0]
+  };
+  appData.requisitions.unshift(req);
+  saveData();
+  closeModal('procurement-modal');
+  renderRequisitionsTable();
+  showStatusBanner(`Procurement ${req.reqId} routed to Procurement Officer.`, false);
+}
+
+// External Tertiary Hospital Referral
+if (!appData.externalReferrals) appData.externalReferrals = [];
+function submitExternalReferral(event) {
+  event.preventDefault();
+  const session = getCurrentSession() || {};
+  const ref = {
+    id: Date.now(),
+    refCode: `REF-${new Date().getFullYear()}-${100 + appData.externalReferrals.length}`,
+    patient: document.getElementById('ext-patient').value.trim(),
+    hospital: document.getElementById('ext-hospital').value,
+    policy: document.getElementById('ext-policy').value,
+    urgency: document.getElementById('ext-urgency').value,
+    justification: document.getElementById('ext-justification').value.trim(),
+    doctor: session.name || 'Doctor',
+    status: 'Pending Medical Board Review',
+    date: new Date().toISOString().split('T')[0]
+  };
+  appData.externalReferrals.unshift(ref);
+  saveData();
+  closeModal('external-referral-modal');
+  logAuditEvent('EXTERNAL_REFERRAL_CREATED', `${ref.refCode} for ${ref.patient} to ${ref.hospital}`);
+  showStatusBanner(`External Referral ${ref.refCode} submitted for Medical Board Review.`, false);
+}
+
+// Hook Pharmacy View & Seed into navigateTo & DOMContentLoaded
+const _origNav2 = navigateTo;
+navigateTo = function (viewId) {
+  _origNav2(viewId);
+  if (viewId === 'pharmacy') renderPharmacyFormularyView();
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  ensureDHQSeedData();
+});
+
+// Multi-Stage Procurement & External Referral Governance Boards
+function renderProcurementPipeline() {
+  const el = document.getElementById('procurement-pipeline-container');
+  if (!el) return;
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  const isProcOfficer = role === 'Procurement Officer';
+  const isSuperAdmin = role === 'Super Admin';
+  const pendingProc = (appData.requisitions || []).filter(r => r.status === 'Pending Procurement Review' || r.status === 'Procurement Verified â€” Awaiting MS/DHO Final Approval');
+  if (pendingProc.length === 0) { el.innerHTML = ''; return; }
+
+  el.innerHTML = `<div class="panel-card">
+    <h3 style="margin-bottom:10px; color:var(--primary-blue);">Procurement Verification Queue (${pendingProc.length})</h3>
+    ${pendingProc.map(r => {
+      let btns = '';
+      if (isProcOfficer && r.status === 'Pending Procurement Review') {
+        btns = `<button class="btn-approve" onclick="procurementVerifyReq(${Number(r.id)}, 'Verified')">Verify &amp; Forward to MS/DHO</button>
+                <button class="btn-reject" onclick="procurementVerifyReq(${Number(r.id)}, 'Rejected')">Reject</button>`;
+      } else if (isSuperAdmin && r.status === 'Procurement Verified â€” Awaiting MS/DHO Final Approval') {
+        btns = `<button class="btn-approve" onclick="superAdminFinalApproveProc(${Number(r.id)})">MS/DHO Final Approve &amp; Restock</button>`;
+      }
+      return `<div style="padding:10px; border:1px solid var(--border-color); border-radius:8px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div><span class="mono-id">${escapeHtml(r.reqId)}</span> <strong>${escapeHtml(r.category)}</strong> &bull; ${formatCurrencyPKR(r.cost)}<div style="font-size:0.82rem; color:var(--text-secondary);">${escapeHtml(r.description)}</div></div>
+        <div style="display:flex; gap:6px; align-items:center;">${renderStatusBadge(r.status)}${btns}</div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function procurementVerifyReq(id, decision) {
+  const r = (appData.requisitions || []).find(x => x.id === id);
+  if (!r) return;
+  r.status = decision === 'Verified' ? 'Procurement Verified â€” Awaiting MS/DHO Final Approval' : 'Rejected by Procurement';
+  logAuditEvent('PROCUREMENT_REVIEW', `${r.reqId} -> ${r.status}`);
+  saveData(); renderRequisitionsTable(); renderProcurementPipeline();
+  showStatusBanner(`${r.reqId}: ${r.status}`, false);
+}
+
+function superAdminFinalApproveProc(id) {
+  const r = (appData.requisitions || []).find(x => x.id === id);
+  if (!r) return;
+  r.status = 'Approved for PO / Issue';
+  if (Array.isArray(r.lineItems)) {
+    const targetList = r.source === 'Pharmacy Formulary' ? appData.pharmacyMedicines : appData.inventory;
+    r.lineItems.forEach(li => {
+      const item = (targetList || []).find(x => x.code === li.code);
+      if (item) item.qty = Number(item.qty || 0) + Number(li.qty || 0);
+    });
+  }
+  logAuditEvent('MS_DHO_PROC_APPROVED', `${r.reqId} final approved & stock incremented`);
+  saveData(); renderRequisitionsTable(); renderProcurementPipeline(); renderInventoryTable();
+  showStatusBanner(`${r.reqId} Approved for PO / Issue and stock updated.`, false);
+}
+
+const _origRenderReqTable = renderRequisitionsTable;
+renderRequisitionsTable = function () {
+  _origRenderReqTable();
+  renderProcurementPipeline();
+};

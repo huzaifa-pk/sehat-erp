@@ -282,21 +282,29 @@
           </button>
 
           <button class="nav-item" data-view="clinical" onclick="navigateTo('clinical')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
               <path d="M9 3h6v4l3 7v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5l3-7V3z" />
               <path d="M9 3h6" />
             </svg>
-            <span>Lab &amp; Pharmacy</span>
+            <span>Lab &amp; Dispensing</span>
+          </button>
+
+          <button class="nav-item" data-view="pharmacy" onclick="navigateTo('pharmacy')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <path d="M10.5 20.5L19.5 11.5a4.95 4.95 0 1 0-7-7l-9 9a4.95 4.95 0 1 0 7 7z" />
+              <line x1="8.5" y1="8.5" x2="15.5" y2="15.5" />
+            </svg>
+            <span>Pharmacy &amp; Formulary</span>
           </button>
 
           <button class="nav-item" data-view="inventory" onclick="navigateTo('inventory')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
               <path
                 d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
               <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
               <line x1="12" y1="22.08" x2="12" y2="12" />
             </svg>
-            <span>Inventory</span>
+            <span>Central Inventory</span>
           </button>
 
           <button class="nav-item" data-view="requisitions" onclick="navigateTo('requisitions')">
@@ -644,6 +652,7 @@
           <div class="toolbar-actions">
             <button class="btn btn-secondary btn-sm" onclick="toggleTableDensity('patients-table')">Toggle
               Density</button>
+            <button class="btn btn-secondary btn-sm" onclick="openModal('external-referral-modal')">External Tertiary Referral</button>
             <button id="btn-open-patient-modal" class="btn btn-primary" onclick="openModal('patient-modal')">+ Register
               New Patient</button>
           </div>
@@ -819,6 +828,39 @@
         </div>
       </section>
 
+      <!-- ================= VIEW 4b: PHARMACY & PAKISTANI FORMULARY ================= -->
+      <section id="view-pharmacy" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>Pharmacy &amp; Pakistani Formulary (150+ Medicines)</h2>
+            <p class="section-desc">Clinical medications, oncology chemotherapy, unit PKR cost, stock valuation, and therapeutic alternatives.</p>
+          </div>
+          <div class="toolbar-actions">
+            <input type="search" id="pharmacy-search-input" class="inline-search-input" placeholder="Search medicine or cancer/therapeutic category..." oninput="renderPharmacyFormularyView()" />
+            <span class="summary-chip badge-blue">Formulary Valuation: <strong id="pharm-valuation-kpi">PKR 0</strong></span>
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Medicine Name (Brand / Generic)</th>
+                  <th>Therapeutic / Disease Category</th>
+                  <th>Batch &amp; Expiry</th>
+                  <th>Unit Cost (PKR)</th>
+                  <th>Stock Qty</th>
+                  <th>Total Value (PKR)</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="pharmacy-formulary-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- ================= VIEW 5: INVENTORY ================= -->
       <section id="view-inventory" class="view-section hidden">
         <div class="section-toolbar">
@@ -865,24 +907,27 @@
         </div>
       </section>
 
-      <!-- ================= VIEW 6: REQUISITIONS ================= -->
+      <!-- ================= VIEW 6: REQUISITIONS & PROCUREMENT ================= -->
       <section id="view-requisitions" class="view-section hidden">
         <div class="section-toolbar">
           <div>
-            <h2>Staff Requisitions &amp; Facility Requests</h2>
-            <p class="section-desc">Submit medicine, lab equipment, repairing, procurement, and financial approval
-              requests.</p>
+            <h2>Multi-Stage ERP Procurement &amp; Requisitions</h2>
+            <p class="section-desc">Maker (Staff) &rarr; Checker (Procurement Officer) &rarr; Final Sign-Off (MS / DHO Super Admin).</p>
           </div>
-          <button class="btn btn-primary" onclick="openModal('requisition-modal')">+ New Requisition</button>
+          <div class="toolbar-actions">
+            <button class="btn btn-primary" onclick="openProcurementModal()">+ New Procurement Request</button>
+            <button class="btn btn-secondary" onclick="openModal('requisition-modal')">+ Quick Facility Request</button>
+          </div>
         </div>
+        <div id="procurement-pipeline-container" style="margin-bottom:16px;"></div>
         <div class="panel-card">
           <div class="table-responsive">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Req ID</th>
-                  <th>Category</th>
-                  <th>Description</th>
+                  <th>Category / Source</th>
+                  <th>Description / Line Items</th>
                   <th>Est. Cost (PKR)</th>
                   <th>Priority</th>
                   <th>Submitted By</th>
@@ -2072,6 +2117,217 @@
         <button class="close-btn" onclick="closeModal('photo-lightbox-modal')" aria-label="Close">&times;</button>
       </div>
       <img id="lightbox-img" src="" alt="Evidence" style="max-width:100%; max-height:70vh; border-radius:8px; object-fit:contain;" />
+    </div>
+  </div>
+
+  <!-- 16. Interactive Ambulance Dispatch Editor Modal -->
+  <div id="ambulance-edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>Update Ambulance Dispatch &amp; Crew</h3>
+        <button class="close-btn" onclick="closeModal('ambulance-edit-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="saveAmbulanceEdit(event)">
+        <input type="hidden" id="ae-amb-id" />
+        <div class="form-row">
+          <div class="form-group"><label>Unit ID &amp; Type</label><input type="text" id="ae-unit-label" readonly style="background:var(--bg-subtle);" /></div>
+          <div class="form-group">
+            <label for="ae-status">Live Dispatch Status</label>
+            <select id="ae-status" onchange="toggleAmbulanceStatusFields(this.value)" required>
+              <option value="Ready">Ready</option>
+              <option value="Outbound">Outbound</option>
+              <option value="Inbound">Inbound</option>
+              <option value="Hold">Hold</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Outbound Fields -->
+        <div id="ae-outbound-fields" class="hidden">
+          <div class="form-row">
+            <div class="form-group"><label for="ae-destination">Destination / Route *</label><input type="text" id="ae-destination" placeholder="e.g. DHQ Haripur -> Ayub Teaching Hospital Abbottabad" /></div>
+            <div class="form-group"><label for="ae-patient-case">Assigned Patient MR# / Case</label><input type="text" id="ae-patient-case" placeholder="e.g. MR-2026-1001 - Cardiac Transfer" /></div>
+          </div>
+          <div class="form-group"><label for="ae-dispatch-time">Dispatch Time</label><input type="text" id="ae-dispatch-time" placeholder="e.g. 01:45 AM" /></div>
+        </div>
+
+        <!-- Inbound Fields -->
+        <div id="ae-inbound-fields" class="hidden">
+          <div class="form-row">
+            <div class="form-group"><label for="ae-origin">Origin / Returning From *</label><input type="text" id="ae-origin" placeholder="e.g. PIMS Islamabad" /></div>
+            <div class="form-group"><label for="ae-eta">ETA (Minutes)</label><input type="number" id="ae-eta" min="1" placeholder="e.g. 25" /></div>
+          </div>
+          <div class="form-group"><label for="ae-triage-bay">Triage Bay Assignment</label><input type="text" id="ae-triage-bay" placeholder="e.g. ER Trauma Bay 1" /></div>
+        </div>
+
+        <!-- Hold Fields -->
+        <div id="ae-hold-fields" class="hidden">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="ae-hold-reason">Hold Reason *</label>
+              <select id="ae-hold-reason">
+                <option value="Mechanical Maintenance">Mechanical Maintenance</option>
+                <option value="Fuel Refill">Fuel Refill</option>
+                <option value="Bio-Hazard Sanitization">Bio-Hazard Sanitization</option>
+                <option value="Crew Shift Handover">Crew Shift Handover</option>
+                <option value="Oxygen Refill">Oxygen Refill</option>
+              </select>
+            </div>
+            <div class="form-group"><label for="ae-ready-time">Expected Ready Time</label><input type="text" id="ae-ready-time" placeholder="e.g. 04:00 AM" /></div>
+          </div>
+        </div>
+
+        <!-- Crew Assignment -->
+        <div class="form-row">
+          <div class="form-group"><label for="ae-driver">Driver Name</label><input type="text" id="ae-driver" required /></div>
+          <div class="form-group"><label for="ae-emt">EMT Paramedic</label><input type="text" id="ae-emt" required /></div>
+        </div>
+        <div class="form-group"><label for="ae-plate">Vehicle Plate #</label><input type="text" id="ae-plate" required /></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('ambulance-edit-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Dispatch Update</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 17. Interactive Room / Office Editor Modal -->
+  <div id="room-edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Edit Hospital Room / Office</h3>
+        <button class="close-btn" onclick="closeModal('room-edit-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="saveRoomEdit(event)">
+        <input type="hidden" id="re-room-id" />
+        <div class="form-row">
+          <div class="form-group"><label for="re-room-num">Room / Office Number</label><input type="text" id="re-room-num" required /></div>
+          <div class="form-group">
+            <label for="re-floor">Floor / Wing</label>
+            <select id="re-floor" required>
+              <option value="Ground Floor">Ground Floor</option>
+              <option value="First Floor">First Floor</option>
+              <option value="Second Floor">Second Floor</option>
+              <option value="Emergency Wing">Emergency Wing</option>
+              <option value="Admin Block">Admin Block</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label for="re-dept">Department / Unit</label><input type="text" id="re-dept" required /></div>
+          <div class="form-group"><label for="re-intercom">Intercom Extension</label><input type="text" id="re-intercom" required /></div>
+        </div>
+        <div class="form-group">
+          <label for="re-staff">Assigned Staff / Doctor (or Vacant)</label>
+          <select id="re-staff" required></select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="re-status">Room Status</label>
+            <select id="re-status" required>
+              <option value="Open">Open / Active</option>
+              <option value="Temporarily Closed">Temporarily Closed</option>
+              <option value="Permanently Closed">Permanently Closed</option>
+            </select>
+          </div>
+          <div class="form-group"><label for="re-reason">Closure / Maintenance Reason</label><input type="text" id="re-reason" placeholder="Required if closed" /></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('room-edit-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Room Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 18. Multi-Stage Line-Item Procurement Modal -->
+  <div id="procurement-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>New Multi-Item Procurement Request</h3>
+        <button class="close-btn" onclick="closeModal('procurement-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="submitProcurementRequest(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="proc-source">Catalog Source</label>
+            <select id="proc-source" onchange="populateProcurementCatalog(this.value)">
+              <option value="Central Inventory">Central Inventory (Non-Drug Supplies)</option>
+              <option value="Pharmacy Formulary">Pharmacy &amp; Formulary (Medicines)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="proc-priority">Priority</label>
+            <select id="proc-priority">
+              <option value="Normal">Normal</option>
+              <option value="Urgent">Urgent</option>
+              <option value="Critical">Critical</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:flex-end; margin-bottom:10px;">
+          <div class="form-group" style="flex:2; margin-bottom:0;">
+            <label for="proc-item-select">Select Catalog Item</label>
+            <select id="proc-item-select"></select>
+          </div>
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label for="proc-item-qty">Qty</label>
+            <input type="number" id="proc-item-qty" min="1" value="10" />
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="addProcurementLineItem()">+ Add Line</button>
+        </div>
+        <div id="proc-lines-preview" style="border:1px solid var(--border-color); border-radius:8px; padding:10px; margin-bottom:12px; font-size:0.84rem;">
+          No line items added yet.
+        </div>
+        <div class="form-group"><label for="proc-justification">Justification / Department Note</label><textarea id="proc-justification" rows="2" required placeholder="Clinical or operational justification..."></textarea></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('procurement-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Submit to Procurement Officer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 19. External Tertiary Hospital Referral & Free-Treatment Voucher Modal -->
+  <div id="external-referral-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>External Tertiary Hospital Referral (Gov Free-of-Cost Policy)</h3>
+        <button class="close-btn" onclick="closeModal('external-referral-modal')" aria-label="Close">&times;</button>
+      </div>
+      <form onsubmit="submitExternalReferral(event)">
+        <div class="form-row">
+          <div class="form-group"><label for="ext-patient">Patient MR# or Name</label><input type="text" id="ext-patient" list="patients-datalist" required /></div>
+          <div class="form-group">
+            <label for="ext-hospital">Receiving Tertiary Hospital</label>
+            <select id="ext-hospital" required>
+              <option value="Ayub Teaching Hospital Abbottabad">Ayub Teaching Hospital Abbottabad</option>
+              <option value="PIMS Islamabad">PIMS Islamabad</option>
+              <option value="Shaukat Khanum Cancer Hospital">Shaukat Khanum Cancer Hospital</option>
+              <option value="AFIC Rawalpindi">AFIC Rawalpindi</option>
+              <option value="Lady Reading Hospital Peshawar">Lady Reading Hospital Peshawar</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="ext-policy">Government Policy Coverage</label>
+            <select id="ext-policy" required>
+              <option value="Sehat Sahulat Card (Free Treatment)">Sehat Sahulat Card (Free Treatment)</option>
+              <option value="Zakat / Bait-ul-Mal Medical Grant">Zakat / Bait-ul-Mal Medical Grant</option>
+              <option value="Provincial Oncology Free-Care Fund">Provincial Oncology Free-Care Fund</option>
+              <option value="Emergency Life-Saving Transfer">Emergency Life-Saving Transfer</option>
+            </select>
+          </div>
+          <div class="form-group"><label for="ext-urgency">Urgency</label><select id="ext-urgency"><option value="Routine">Routine</option><option value="Urgent">Urgent</option><option value="Emergency">Emergency</option></select></div>
+        </div>
+        <div class="form-group"><label for="ext-justification">Clinical Justification &amp; Summary</label><textarea id="ext-justification" rows="3" required placeholder="Clinical reason why tertiary care referral is required..."></textarea></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('external-referral-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Submit to Medical Board</button>
+        </div>
+      </form>
     </div>
   </div>
 
