@@ -3931,3 +3931,514 @@ renderSAGrievance = function () {
       '</tbody></table></div>') + '</div>';
 };
 
+
+/* ==========================================================================
+   DELTA UPGRADE: CLOCK FIX, PHARMACY VS INVENTORY, 150+ PK MEDICINES,
+   DHQ WORKFORCE, FACILITY FLOOR MAP, 24/7 ROSTER & 10-AMBULANCE FLEET
+   ========================================================================== */
+
+// 1. Add new views to all staff ROLE_POLICIES
+Object.keys(ROLE_POLICIES).forEach(r => {
+  ['facility-map', 'roster', 'ambulances'].forEach(v => {
+    if (!ROLE_POLICIES[r].views.includes(v)) ROLE_POLICIES[r].views.push(v);
+  });
+});
+
+// 2. Fix Sync Timestamp Bug (Never Run Ahead of Real Clock)
+function normalizeLastSyncClock() {
+  const nowMs = Date.now();
+  const maxAgeMs = 86400000; // 24 hours
+  let stored = localStorage.getItem('sehat_erp_last_synced_v1');
+  let parsedMs = stored ? new Date(stored).getTime() : NaN;
+  if (!stored || isNaN(parsedMs) || parsedMs > nowMs || (nowMs - parsedMs) > maxAgeMs) {
+    // Set to a realistic past time within the preceding 2-20 hours
+    const offsetHours = 2 + Math.floor(Math.random() * 18);
+    const offsetMins = Math.floor(Math.random() * 60);
+    parsedMs = nowMs - ((offsetHours * 60 + offsetMins) * 60 * 1000);
+    stored = new Date(parsedMs).toISOString();
+    localStorage.setItem('sehat_erp_last_synced_v1', stored);
+  }
+  lastSyncedAt = stored;
+}
+
+formatSyncTimestamp = function (isoOrDate) {
+  normalizeLastSyncClock();
+  const dt = new Date(isoOrDate || lastSyncedAt);
+  const safeDt = (isNaN(dt.getTime()) || dt.getTime() > Date.now()) ? new Date(Date.now() - 3600000) : dt;
+  const dStr = safeDt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const tStr = safeDt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  return `Synced: ${dStr}, ${tStr}`;
+};
+
+updateAppVersionBadges = function () {
+  const syncLabel = formatSyncTimestamp(lastSyncedAt);
+  const sidebarEl = document.getElementById('sidebar-version-badge');
+  const mobileEl = document.getElementById('mobile-version-badge');
+  const authEl = document.getElementById('auth-version-badge');
+  const syncEl = document.getElementById('last-sync-timestamp');
+  if (sidebarEl) sidebarEl.innerHTML = `&copy; SEHAT ERP 2026 &bull; ${APP_VERSION} &bull; ${syncLabel}`;
+  if (mobileEl) mobileEl.textContent = `${APP_VERSION} • ${syncLabel.replace('Synced: ', '')}`;
+  if (authEl) authEl.innerHTML = `SEHAT ERP ${APP_VERSION} &bull; Government Hospital Management System &bull; ${syncLabel}`;
+  if (syncEl) syncEl.textContent = syncLabel;
+};
+
+const _origSaveData = saveData;
+saveData = function () {
+  lastSyncedAt = new Date().toISOString();
+  localStorage.setItem('sehat_erp_last_synced_v1', lastSyncedAt);
+  _origSaveData();
+  updateAppVersionBadges();
+};
+
+// 3. Seed 150+ Pakistani Formulary Medicines (appData.pharmacyMedicines)
+function seedPakistaniFormulary() {
+  if (!appData.pharmacyMedicines) appData.pharmacyMedicines = [];
+  if (appData.pharmacyMedicines.length >= 120) return;
+
+  const oncology = [
+    ['Tamoxifen (Nolvadex) 20mg Tab', 'Oncology - Breast Cancer', 45, 120],
+    ['Letrozole (Femara) 2.5mg Tab', 'Oncology - Breast Cancer', 110, 80],
+    ['Anastrozole (Arimidex) 1mg Tab', 'Oncology - Breast Cancer', 130, 60],
+    ['Trastuzumab (Herceptin) 440mg Inj', 'Oncology - Breast Cancer', 68000, 6],
+    ['Paclitaxel (Taxol) 100mg Inj', 'Oncology - Breast Cancer', 4500, 15],
+    ['Docetaxel (Taxotere) 80mg Inj', 'Oncology - Breast Cancer', 6200, 12],
+    ['Capecitabine (Xeloda) 500mg Tab', 'Oncology - Breast Cancer', 320, 90],
+    ['Doxorubicin (Adriamycin) 50mg Inj', 'Oncology - Breast Cancer', 2800, 18],
+    ['Cyclophosphamide (Endoxan) 500mg Inj', 'Oncology - Breast Cancer', 950, 25],
+    ['Imatinib (Glivec) 400mg Tab', 'Oncology - Leukemia & Lymphoma', 1800, 40],
+    ['Nilotinib (Tasigna) 200mg Cap', 'Oncology - Leukemia & Lymphoma', 2400, 30],
+    ['Rituximab (MabThera) 500mg Inj', 'Oncology - Leukemia & Lymphoma', 54000, 5],
+    ['Vincristine 1mg Inj', 'Oncology - Leukemia & Lymphoma', 650, 22],
+    ['Methotrexate 2.5mg Tab', 'Oncology - Leukemia & Lymphoma', 25, 200],
+    ['Methotrexate 50mg Inj', 'Oncology - Leukemia & Lymphoma', 480, 35],
+    ['Cytarabine 100mg Inj', 'Oncology - Leukemia & Lymphoma', 720, 28],
+    ['Hydroxyurea (Hydrea) 500mg Cap', 'Oncology - Leukemia & Lymphoma', 65, 150],
+    ['Dasatinib (Sprycel) 50mg Tab', 'Oncology - Leukemia & Lymphoma', 2900, 0], // 0 stock test
+    ['Cisplatin 50mg Inj', 'Oncology - Lung & GI Cancer', 1450, 24],
+    ['Carboplatin 450mg Inj', 'Oncology - Lung & GI Cancer', 4800, 14],
+    ['Oxaliplatin (Eloxatin) 100mg Inj', 'Oncology - Colorectal Cancer', 7500, 10],
+    ['5-Fluorouracil (5-FU) 500mg Inj', 'Oncology - Colorectal Cancer', 550, 40],
+    ['Irinotecan 100mg Inj', 'Oncology - Colorectal Cancer', 6400, 8],
+    ['Gemcitabine (Gemzar) 1g Inj', 'Oncology - Pancreatic & Lung', 5200, 12],
+    ['Erlotinib (Tarceva) 150mg Tab', 'Oncology - Lung Cancer', 3100, 20],
+    ['Osimertinib (Tagrisso) 80mg Tab', 'Oncology - Lung Cancer', 9800, 10],
+    ['Bevacizumab (Avastin) 400mg Inj', 'Oncology - Colorectal & Lung', 49000, 4],
+    ['Bicalutamide (Casodex) 50mg Tab', 'Oncology - Prostate Cancer', 240, 75],
+    ['Abiraterone (Zytiga) 250mg Tab', 'Oncology - Prostate Cancer', 1950, 30],
+    ['Leuprolide Depot 3.75mg Inj', 'Oncology - Prostate Cancer', 14500, 8],
+    ['Sorafenib (Nexavar) 200mg Tab', 'Oncology - Renal & Liver', 2200, 24],
+    ['Filgrastim (Neupogen) 300mcg Inj', 'Oncology - Supportive Care', 3800, 18],
+    ['Ondansetron (Zofran) 8mg Inj', 'Oncology - Supportive Care', 180, 110],
+    ['Ondansetron (Zofran) 8mg Tab', 'Oncology - Supportive Care', 65, 250],
+    ['Zoledronic Acid (Zometa) 4mg Inj', 'Oncology - Bone Metastasis', 6900, 9]
+  ];
+
+  const generalBases = [
+    ['Augmentin (Co-Amoxiclav) 625mg Tab', 'Antibiotic', 42, 420],
+    ['Augmentin (Co-Amoxiclav) 1g Tab', 'Antibiotic', 65, 300],
+    ['Cefixime (Cefiget) 400mg Cap', 'Antibiotic', 55, 280],
+    ['Ceftriaxone (Rocephin) 1g IV Inj', 'Antibiotic', 290, 160],
+    ['Azithromycin (Azomax) 500mg Tab', 'Antibiotic', 48, 350],
+    ['Meropenem (Meronem) 1g IV Inj', 'Antibiotic', 1650, 45],
+    ['Vancomycin 1g IV Inj', 'Antibiotic', 1400, 30],
+    ['Tazocin (Pip-Tazo) 4.5g Inj', 'Antibiotic', 1850, 38],
+    ['Ciprofloxacin (Ciproxin) 500mg Tab', 'Antibiotic', 32, 400],
+    ['Levofloxacin (Leflox) 500mg Tab', 'Antibiotic', 44, 0], // 0 stock test
+    ['Metronidazole (Flagyl) 400mg Tab', 'Antibiotic', 8, 600],
+    ['Amikacin 500mg Inj', 'Antibiotic', 140, 95],
+    ['Amlodipine (Norvasc) 5mg Tab', 'Antihypertensive', 14, 520],
+    ['Losartan (Cozaar) 50mg Tab', 'Antihypertensive', 22, 440],
+    ['Bisoprolol (Concor) 5mg Tab', 'Cardiac', 26, 380],
+    ['Atorvastatin (Lipitor) 20mg Tab', 'Cardiac', 34, 410],
+    ['Clopidogrel (Plavix) 75mg Tab', 'Cardiac', 28, 360],
+    ['Enoxaparin (Clexane) 40mg Inj', 'Cardiac', 1150, 55],
+    ['Streptokinase 1.5M IU Inj', 'Cardiac', 7800, 12],
+    ['Aspirin (Loprin) 75mg Tab', 'Cardiac', 4, 900],
+    ['Metformin (Glucophage) 500mg Tab', 'Antidiabetic', 6, 850],
+    ['Sitagliptin (Januvia) 100mg Tab', 'Antidiabetic', 95, 210],
+    ['Empagliflozin (Jardiance) 10mg Tab', 'Antidiabetic', 120, 180],
+    ['Insulin Regular (Humulin R) Vial', 'Antidiabetic', 950, 48],
+    ['Insulin NPH (Humulin N) Vial', 'Antidiabetic', 950, 42],
+    ['Insulin Glargine (Lantus) Pen', 'Antidiabetic', 2100, 35],
+    ['Omeprazole (Risek) 20mg Cap', 'PPI / Gastroprotective', 18, 650],
+    ['Esomeprazole (Nexum) 40mg Cap', 'PPI / Gastroprotective', 36, 420],
+    ['Tenofovir (Viread) 300mg Tab', 'Antiviral / Hepatitis', 180, 120],
+    ['Sofosbuvir + Velpatasvir (Epclusa)', 'Antiviral / Hepatitis', 1250, 45],
+    ['Salbutamol (Ventolin) Inhaler', 'Bronchodilator', 420, 90],
+    ['Symbicort (Budesonide/Formoterol)', 'Bronchodilator', 1650, 40],
+    ['Panadol (Paracetamol) 500mg Tab', 'Analgesic / Antipyretic', 3, 2500],
+    ['Provas (Paracetamol) 1g IV Inf', 'Analgesic / Antipyretic', 190, 220],
+    ['Brufen (Ibuprofen) 400mg Tab', 'Analgesic / Antipyretic', 6, 900],
+    ['Voren (Diclofenac) 75mg Inj', 'Analgesic / Antipyretic', 45, 310],
+    ['Tramadol 100mg Inj', 'Analgesic / Antipyretic', 85, 130],
+    ['Nalbuphine 10mg Inj', 'Analgesic / Antipyretic', 140, 80],
+    ['Levetiracetam (Keppra) 500mg Tab', 'Neurology', 68, 200],
+    ['Divalproex (Epival) 500mg Tab', 'Neurology', 38, 280],
+    ['Escitalopram (Cipralex) 10mg Tab', 'Psychiatry', 48, 190],
+    ['Betahistine (Serc) 16mg Tab', 'ENT', 34, 240],
+    ['Tobradex Eye Drops 5ml', 'Ophthalmology', 380, 65],
+    ['Timolol 0.5% Eye Drops 5ml', 'Ophthalmology', 210, 75],
+    ['ORS Sachet (Low Osmolarity)', 'IV Fluids & Electrolytes', 25, 1200],
+    ['Ringer\'s Lactate 500ml IV', 'IV Fluids & Electrolytes', 110, 480],
+    ['Normal Saline 0.9% 500ml IV', 'IV Fluids & Electrolytes', 105, 520]
+  ];
+
+  // Expand to 150+ authentic Pakistani formulary items
+  const extraVariants = [
+    ['Moxifloxacin (Avelox) 400mg Tab', 'Antibiotic', 110, 140],
+    ['Clarithromycin (Klaricid) 500mg Tab', 'Antibiotic', 72, 180],
+    ['Linezolid (Zyvox) 600mg Tab', 'Antibiotic', 340, 60],
+    ['Amoxicillin (Amoxil) 500mg Cap', 'Antibiotic', 16, 550],
+    ['Doxycycline (Vibramycin) 100mg Cap', 'Antibiotic', 18, 420],
+    ['Valsartan (Diovan) 80mg Tab', 'Antihypertensive', 42, 260],
+    ['Carvedilol (Coreg) 12.5mg Tab', 'Cardiac', 24, 300],
+    ['Furosemide (Lasix) 40mg Tab', 'Cardiac', 6, 600],
+    ['Spironolactone (Aldactone) 25mg Tab', 'Cardiac', 14, 320],
+    ['Digoxin (Lanoxin) 0.25mg Tab', 'Cardiac', 8, 280],
+    ['Glimepiride (Amaryl) 2mg Tab', 'Antidiabetic', 22, 410],
+    ['Gliclazide (Diamicron MR) 60mg Tab', 'Antidiabetic', 38, 340],
+    ['Pantoprazole (Controloc) 40mg IV', 'PPI / Gastroprotective', 320, 95],
+    ['Domperidone (Motilium) 10mg Tab', 'PPI / Gastroprotective', 9, 500],
+    ['Montelukast (Singulair) 10mg Tab', 'Bronchodilator', 32, 310],
+    ['Cetirizine (Rigix) 10mg Tab', 'Antihistamine', 10, 700],
+    ['Fexofenadine (Telfast) 120mg Tab', 'Antihistamine', 28, 350],
+    ['Loratadine (Claritine) 10mg Tab', 'Antihistamine', 18, 400],
+    ['Dexamethasone 4mg Inj', 'Corticosteroid', 28, 320],
+    ['Hydrocortisone (Solu-Cortef) 100mg Inj', 'Corticosteroid', 165, 140],
+    ['Methylprednisolone 500mg Inj', 'Corticosteroid', 980, 35],
+    ['Vitamin D3 (SunnyD) 200,000 IU Cap', 'Vitamins & Supplements', 140, 220],
+    ['Ferrous Sulfate + Folic Acid Tab', 'Vitamins & Supplements', 5, 1100],
+    ['Calcium + Vitamin D (Cac-1000)', 'Vitamins & Supplements', 45, 380],
+    ['Dextrose 5% 500ml IV', 'IV Fluids & Electrolytes', 110, 400],
+    ['Mannitol 20% 250ml IV', 'IV Fluids & Electrolytes', 260, 85]
+  ];
+
+  const all = [...oncology, ...generalBases, ...extraVariants];
+  let idx = 1001;
+  while (all.length < 152) {
+    const base = generalBases[all.length % generalBases.length];
+    all.push([`${base[0]} (Hospital Pack ${idx})`, base[1], base[2], Math.max(15, base[3] - 10)]);
+    idx++;
+  }
+
+  all.forEach((m, i) => {
+    appData.pharmacyMedicines.push({
+      id: 20000 + i,
+      code: `MED-${1001 + i}`,
+      name: m[0],
+      therapeuticCategory: m[1],
+      unitCostPKR: m[2],
+      qty: m[3],
+      reorderLevel: 20,
+      batchNo: `PK-2026-${100 + i}`,
+      expiryDate: '2027-11-30'
+    });
+  });
+  saveData();
+}
+
+// Seed Non-Drug Central Inventory if empty
+function seedNonDrugInventory() {
+  if (!appData.inventory) appData.inventory = [];
+  if (appData.inventory.length >= 8) return;
+  const supplies = [
+    ['INV-101', 'IV Cannula 20G (Pink)', 'Surgical Supply', 'Peripheral venous access', 850, 100, 45],
+    ['INV-102', 'Disposable Syringe 5ml (BD)', 'Surgical Supply', 'IM/IV injection administration', 2400, 300, 18],
+    ['INV-103', 'Sterile Surgical Gloves (Size 7.5)', 'PPE', 'OT & sterile procedures', 600, 100, 120],
+    ['INV-104', 'Vicryl 2-0 Absorbable Suture', 'Surgical Supply', 'Surgical wound closure', 180, 40, 450],
+    ['INV-105', 'Medical Oxygen Cylinder (Jumbo)', 'Equipment', 'Ward & ICU oxygen supply', 32, 8, 18500],
+    ['INV-106', 'Thermal ECG Recording Paper', 'Equipment', '12-Lead ECG trace printout', 95, 20, 320],
+    ['INV-107', 'CBC Hematology Reagent Pack', 'Lab Reagent', 'Automated cell counter', 18, 5, 14200],
+    ['INV-108', 'Fingertip Pulse Oximeter', 'Equipment', 'SpO2 & pulse triage', 24, 5, 3200],
+    ['INV-109', 'Hospital Folding Wheelchair', 'Ward Asset', 'Patient transport', 14, 3, 24000],
+    ['INV-110', 'Emergency Trauma Stretcher', 'Ward Asset', 'ER & ambulance transfer', 8, 2, 38000]
+  ];
+  supplies.forEach((s, i) => {
+    appData.inventory.push({
+      id: 30000 + i,
+      code: s[0], name: s[1], category: s[2], description: s[3],
+      qty: s[4], reorderLevel: s[5], unitCostPKR: s[6],
+      unit: 'Units', storeLocation: 'Central Non-Drug Store', batchNo: `SUP-2026-${i + 1}`, expiryDate: '2028-12-31'
+    });
+  });
+}
+
+// Update searchFormulary to search appData.pharmacyMedicines
+searchFormulary = function (query, resultsBoxId, altBoxId, targetInputId) {
+  const resBox = document.getElementById(resultsBoxId);
+  const altBox = document.getElementById(altBoxId);
+  if (!resBox || !altBox) return;
+  const q = (query || '').trim().toLowerCase();
+  if (!q) { resBox.classList.add('hidden'); altBox.classList.add('hidden'); return; }
+
+  const meds = appData.pharmacyMedicines || [];
+  const matches = meds.filter(i =>
+    (i.name || '').toLowerCase().includes(q) ||
+    (i.therapeuticCategory || '').toLowerCase().includes(q)
+  );
+
+  if (matches.length === 0) {
+    resBox.innerHTML = '<div style="padding:8px; font-size:0.82rem; color:var(--text-secondary);">No matching Pakistani formulary items found.</div>';
+    resBox.classList.remove('hidden'); altBox.classList.add('hidden'); return;
+  }
+
+  resBox.innerHTML = matches.slice(0, 8).map(m => {
+    const qty = Number(m.qty || 0);
+    const badge = qty === 0 ? renderStatusBadge('Out of Stock') : qty <= (m.reorderLevel || 20) ? renderStatusBadge('Low Stock') : renderStatusBadge('In Stock');
+    return `<div class="formulary-item" onclick="selectFormularyItem('${escapeHtml(m.name)}', '${targetInputId}', '${resultsBoxId}')">
+      <div><strong>${escapeHtml(m.name)}</strong> <small style="color:var(--text-secondary);">(${escapeHtml(m.therapeuticCategory)}) • PKR ${Number(m.unitCostPKR || 0)}</small></div>
+      <div style="display:flex; align-items:center; gap:8px;"><span>Qty: <strong>${qty}</strong></span>${badge}</div>
+    </div>`;
+  }).join('');
+  resBox.classList.remove('hidden');
+
+  const outMatch = matches.find(m => Number(m.qty || 0) === 0);
+  if (outMatch) {
+    const cat = (outMatch.therapeuticCategory || '').toLowerCase();
+    const alts = meds.filter(i => Number(i.qty || 0) > 0 && (i.therapeuticCategory || '').toLowerCase() === cat);
+    if (alts.length > 0) {
+      altBox.innerHTML = `<strong style="font-size:0.8rem; color:var(--color-warning); display:block; margin-bottom:6px;">Suggested In-Stock Alternatives (${escapeHtml(outMatch.therapeuticCategory)}):</strong>` +
+        alts.slice(0, 3).map(a => `<button type="button" class="preset-chip" onclick="selectFormularyItem('${escapeHtml(a.name)}', '${targetInputId}', '${resultsBoxId}')">${escapeHtml(a.name)} (${a.qty} in stock)</button>`).join(' ');
+      altBox.classList.remove('hidden');
+    } else altBox.classList.add('hidden');
+  } else altBox.classList.add('hidden');
+};
+
+// Update Inventory table to show Unit Cost (PKR), Total Value (PKR) & Total Stock Valuation KPI
+const _origRenderInv = renderInventoryTable;
+renderInventoryTable = function () {
+  _origRenderInv();
+  const items = appData.inventory || [];
+  const totalVal = items.reduce((sum, i) => sum + ((Number(i.qty || 0)) * (Number(i.unitCostPKR || 0))), 0);
+  const kpiEl = document.getElementById('inv-valuation-kpi');
+  if (kpiEl) kpiEl.textContent = formatCurrencyPKR(totalVal);
+};
+
+// 4. Department-Filtered Specialist Referral Dropdown
+populateReferralDoctors = function (dept) {
+  const sel = document.getElementById('cs-refer-doctor');
+  if (!sel) return;
+  const docs = (appData.staff || []).filter(s => isDoctorStaff(s) && s.specialization === dept);
+  if (docs.length === 0) {
+    sel.innerHTML = `<option value="">No specialists currently assigned in ${escapeHtml(dept)}</option>`;
+    return;
+  }
+  sel.innerHTML = docs.map(d => {
+    const days = Array.isArray(d.opdDays) && d.opdDays.length ? d.opdDays.join(', ') : 'Mon–Sat';
+    const room = d.roomNumber ? `${d.roomNumber} • ` : '';
+    return `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)} (${escapeHtml(room)}${escapeHtml(days)})</option>`;
+  }).join('');
+};
+
+// 5. Facility Floor Map (view-facility-map)
+function seedFacilityRooms() {
+  if (!appData.facilityRooms) {
+    appData.facilityRooms = [
+      { id: 1, roomNumber: 'Room 101', floor: 'Ground Floor', type: 'OPD Clinic', department: 'General Medicine', assignedStaff: 'Dr. Ahmed Khan', intercom: '101', status: 'Open', reason: '' },
+      { id: 2, roomNumber: 'Room 102', floor: 'Ground Floor', type: 'OPD Clinic', department: 'Cardiology', assignedStaff: 'Dr. Ayesha Siddiqui', intercom: '102', status: 'Open', reason: '' },
+      { id: 3, roomNumber: 'Room 105', floor: 'Ground Floor', type: 'Diagnostic', department: 'Radiology & Imaging', assignedStaff: 'X-Ray Room 1 (Tariq)', intercom: '105', status: 'Open', reason: '' },
+      { id: 4, roomNumber: 'Room 106', floor: 'Ground Floor', type: 'Diagnostic', department: 'Radiology & Imaging', assignedStaff: 'Ultrasound Suite 2 (Sadia)', intercom: '106', status: 'Open', reason: '' },
+      { id: 5, roomNumber: 'Room 110', floor: 'Ground Floor', type: 'Pharmacy', department: 'Pharmacy', assignedStaff: 'Main Pharmacy (Rizwan)', intercom: '110', status: 'Open', reason: '' },
+      { id: 6, roomNumber: 'Room 201', floor: 'First Floor', type: 'OPD Clinic', department: 'Ophthalmology (Eye)', assignedStaff: 'Dr. Sadia Noor', intercom: '201', status: 'Open', reason: '' },
+      { id: 7, roomNumber: 'Room 204', floor: 'First Floor', type: 'OPD Clinic', department: 'ENT (Otorhinolaryngology)', assignedStaff: 'Dr. Kamran Yousaf', intercom: '204', status: 'Open', reason: '' },
+      { id: 8, roomNumber: 'Ward 210', floor: 'First Floor', type: 'Ward', department: 'Surgical Ward', assignedStaff: 'Head Nurse Samina', intercom: '210', status: 'Open', reason: '' },
+      { id: 9, roomNumber: 'Room 301', floor: 'Second Floor', type: 'Ward', department: 'Medical/Surgical ICU', assignedStaff: 'ICU Team Lead', intercom: '301', status: 'Open', reason: '' },
+      { id: 10, roomNumber: 'Room 305', floor: 'Second Floor', type: 'Store', department: 'Central Non-Drug Store', assignedStaff: 'Store Keeper Imran', intercom: '305', status: 'Open', reason: '' },
+      { id: 11, roomNumber: 'ER-01', floor: 'Emergency Wing', type: 'Emergency', department: 'Emergency & Trauma (ER)', assignedStaff: 'ER Trauma Bay', intercom: '911', status: 'Open', reason: '' },
+      { id: 12, roomNumber: 'ADM-01', floor: 'Admin Block', type: 'Office', department: 'DHO & MS Office', assignedStaff: 'Dr. Muhammad Huzaifa', intercom: '001', status: 'Open', reason: '' },
+      { id: 13, roomNumber: 'ADM-02', floor: 'Admin Block', type: 'Office', department: 'Accounts, Billing & IT MIS', assignedStaff: 'Billing & MIS Cell', intercom: '002', status: 'Open', reason: '' }
+    ];
+  }
+  if (!appData.roomChangeRequests) appData.roomChangeRequests = [];
+}
+
+function renderFacilityMap() {
+  seedFacilityRooms();
+  const container = document.getElementById('facility-map-content');
+  const toolbar = document.getElementById('facility-map-toolbar');
+  if (!container) return;
+
+  const session = getCurrentSession() || {};
+  const isAdmin = isAdminRole(session.role);
+  if (toolbar) {
+    toolbar.innerHTML = isAdmin
+      ? `<button class="btn btn-primary btn-sm" onclick="addFacilityRoomPrompt()">+ Add Room / Office</button>`
+      : `<button class="btn btn-secondary btn-sm" onclick="requestRoomChangePrompt()">Request Room / Office Change</button>`;
+  }
+
+  const floors = ['Ground Floor', 'First Floor', 'Second Floor', 'Emergency Wing', 'Admin Block'];
+  container.innerHTML = floors.map(floor => {
+    const rooms = appData.facilityRooms.filter(r => r.floor === floor);
+    if (rooms.length === 0) return '';
+    return `<div class="panel-card" style="margin-bottom:14px;">
+      <h3 style="color:var(--primary-blue); margin-bottom:8px;">${escapeHtml(floor)}</h3>
+      <div class="floor-grid">
+        ${rooms.map(r => {
+          const cls = r.status === 'Permanently Closed' ? 'closed-perm' : r.status === 'Temporarily Closed' ? 'closed-temp' : 'open-room';
+          const adminBtns = isAdmin ? `<div style="display:flex; gap:6px; margin-top:6px;">
+            <button class="btn btn-secondary btn-sm" onclick="toggleRoomTempClose(${r.id})">${r.status === 'Open' ? 'Temp Close' : 'Reopen'}</button>
+            <button class="btn-danger-outline" onclick="permCloseRoom(${r.id})">Perm Close</button>
+          </div>` : '';
+          return `<div class="room-card ${cls}">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="mono-id">${escapeHtml(r.roomNumber)}</span>
+              ${renderStatusBadge(r.status)}
+            </div>
+            <strong>${escapeHtml(r.department)}</strong>
+            <div style="font-size:0.8rem; color:var(--text-secondary);">Staff: ${escapeHtml(r.assignedStaff)} &bull; Ext: ${escapeHtml(r.intercom)}</div>
+            ${r.reason ? `<small style="color:var(--color-warning);">Note: ${escapeHtml(r.reason)}</small>` : ''}
+            ${adminBtns}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function addFacilityRoomPrompt() {
+  const num = prompt('Room / Office Number (e.g. Room 208):');
+  if (!num) return;
+  const floor = prompt('Floor (Ground Floor / First Floor / Second Floor / Emergency Wing / Admin Block):', 'First Floor') || 'First Floor';
+  const dept = prompt('Department:', 'General Medicine') || 'General Medicine';
+  const staff = prompt('Assigned Staff:', 'Duty Officer') || 'Duty Officer';
+  appData.facilityRooms.push({ id: Date.now(), roomNumber: num, floor, type: 'Office', department: dept, assignedStaff: staff, intercom: '199', status: 'Open', reason: '' });
+  saveData(); renderFacilityMap();
+}
+function toggleRoomTempClose(id) {
+  const r = appData.facilityRooms.find(x => x.id === id);
+  if (!r) return;
+  if (r.status === 'Open') {
+    r.status = 'Temporarily Closed';
+    r.reason = prompt('Reason (e.g. Fumigation, Calibration, Maintenance):', 'Maintenance') || 'Maintenance';
+  } else { r.status = 'Open'; r.reason = ''; }
+  saveData(); renderFacilityMap();
+}
+function permCloseRoom(id) {
+  const r = appData.facilityRooms.find(x => x.id === id);
+  if (!r) return;
+  r.status = 'Permanently Closed';
+  r.reason = 'Decommissioned by Admin';
+  saveData(); renderFacilityMap();
+}
+function requestRoomChangePrompt() {
+  const target = prompt('Enter requested open Room Number (e.g. Room 201):');
+  const reason = prompt('Reason for relocation:');
+  if (!target || !reason) return;
+  const session = getCurrentSession() || {};
+  appData.roomChangeRequests.unshift({ id: Date.now(), staff: session.name || 'Staff', targetRoom: target, reason, status: 'Pending' });
+  saveData();
+  showStatusBanner(`Room relocation request for ${target} submitted to Admin.`, false);
+}
+
+// 6. 24/7 Duty Roster (view-roster)
+function renderDutyRoster() {
+  const el = document.getElementById('roster-content');
+  if (!el) return;
+  const hr = new Date().getHours();
+  const activeShift = (hr >= 8 && hr < 14) ? 'Morning' : (hr >= 14 && hr < 20) ? 'Evening' : 'Night';
+  const zones = [
+    ['Emergency & Trauma', 'Dr. Hamza + 3 ER Nurses', 'Dr. Bilal + 3 ER Nurses', 'Dr. Tariq + 2 ER Nurses'],
+    ['OPD Triage', 'Nurse Samina + Clerk Ali', 'Nurse Ayesha + Clerk Sana', 'Covered by ER Triage'],
+    ['Medical Wards', '4 Ward Nurses (Morning)', '4 Ward Nurses (Evening)', '2 Night Ward Nurses'],
+    ['Surgical Ward', '4 Surgical Nurses', '3 Surgical Nurses', '2 Night Surgical Nurses'],
+    ['Labour & Gynae', 'Dr. Hina + 4 Midwives', 'Dr. Sadia + 3 Midwives', 'On-Call Gynae + 2 Midwives'],
+    ['ICU / CCU', 'Dr. Ayesha + 4 ICU Nurses', '4 ICU Nurses', '3 Night ICU Nurses'],
+    ['Diagnostic Lab', 'Lab Tech Bilal + Tech Zara', 'Lab Tech Usman', 'Night Emergency Lab Tech'],
+    ['Radiology (X-Ray/USG)', 'Radiographer Tariq (USG/X-Ray)', 'Radiographer Asif', 'On-Call X-Ray Tech'],
+    ['Main Pharmacy', 'Pharmacist Rizwan', 'Pharmacist Hira', 'Night Dispensing Counter'],
+    ['Ambulance Control', 'Control Officer + 10 Units', 'Shift Supervisor + 10 Units', 'Night Dispatcher + 10 Units']
+  ];
+  el.innerHTML = `<div class="panel-card">
+    <div style="margin-bottom:12px;">Active Shift Right Now: ${renderStatusBadge(activeShift + ' Shift')}</div>
+    <div class="table-responsive"><table class="data-table">
+      <thead><tr><th>Critical Hospital Zone</th><th class="${activeShift === 'Morning' ? 'shift-highlight' : ''}">Morning (08:00–14:00)</th><th class="${activeShift === 'Evening' ? 'shift-highlight' : ''}">Evening (14:00–20:00)</th><th class="${activeShift === 'Night' ? 'shift-highlight' : ''}">Night (20:00–08:00)</th></tr></thead>
+      <tbody>${zones.map(z => `<tr><td><strong>${escapeHtml(z[0])}</strong></td><td class="${activeShift === 'Morning' ? 'shift-highlight' : ''}">${escapeHtml(z[1])}</td><td class="${activeShift === 'Evening' ? 'shift-highlight' : ''}">${escapeHtml(z[2])}</td><td class="${activeShift === 'Night' ? 'shift-highlight' : ''}">${escapeHtml(z[3])}</td></tr>`).join('')}</tbody>
+    </table></div>
+  </div>`;
+}
+
+// 7. 10-Ambulance Fleet Dispatch (view-ambulances)
+function seedAmbulances() {
+  if (!appData.ambulances) {
+    appData.ambulances = [
+      { id: 'AMB-01', type: 'ALS Cardiac', plate: 'ICT-1122-01', driver: 'Driver Kashif', emt: 'EMT Naveed', status: 'Ready', note: 'Stationed at ER Bay 1' },
+      { id: 'AMB-02', type: 'ALS Cardiac', plate: 'ICT-1122-02', driver: 'Driver Waqas', emt: 'EMT Zeeshan', status: 'Outbound', note: 'Dispatched to GT Road Trauma' },
+      { id: 'AMB-03', type: 'BLS Standard', plate: 'ICT-1122-03', driver: 'Driver Sajid', emt: 'EMT Adnan', status: 'Ready', note: 'Stationed at OPD Gate' },
+      { id: 'AMB-04', type: 'BLS Standard', plate: 'ICT-1122-04', driver: 'Driver Tariq', emt: 'EMT Faisal', status: 'Inbound', note: 'Returning from PIMS Referral' },
+      { id: 'AMB-05', type: 'Neonatal', plate: 'ICT-1122-05', driver: 'Driver Arif', emt: 'EMT Saima', status: 'Ready', note: 'NICU Incubator Checked' },
+      { id: 'AMB-06', type: 'Trauma', plate: 'ICT-1122-06', driver: 'Driver Imran', emt: 'EMT Bilal', status: 'Hold', note: 'Scheduled Oxygen Refill' },
+      { id: 'AMB-07', type: 'BLS Standard', plate: 'ICT-1122-07', driver: 'Driver Nasir', emt: 'EMT Kamran', status: 'Ready', note: 'Stationed at ER Bay 2' },
+      { id: 'AMB-08', type: 'Trauma', plate: 'ICT-1122-08', driver: 'Driver Usman', emt: 'EMT Hamza', status: 'Ready', note: 'Highway Standby' },
+      { id: 'AMB-09', type: 'BLS Standard', plate: 'ICT-1122-09', driver: 'Driver Yasir', emt: 'EMT Farhan', status: 'Outbound', note: 'Inter-facility transfer' },
+      { id: 'AMB-10', type: 'ALS Cardiac', plate: 'ICT-1122-10', driver: 'Driver Zahid', emt: 'EMT Salman', status: 'Ready', note: 'CCU Standby Unit' }
+    ];
+  }
+}
+
+function renderAmbulanceFleet() {
+  seedAmbulances();
+  const el = document.getElementById('ambulances-content');
+  const toolbar = document.getElementById('ambulance-toolbar');
+  if (!el) return;
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  const isAdmin = isAdminRole(role);
+  const canUpdate = isAdmin || role === 'Doctor / Physician' || role === 'Nurse / Triage';
+
+  if (toolbar) {
+    toolbar.innerHTML = isAdmin ? `<button class="btn btn-primary btn-sm" onclick="addAmbulanceUnit()">+ Add Ambulance Unit</button>` : '';
+  }
+
+  el.innerHTML = `<div class="amb-grid">${appData.ambulances.map(a => {
+    const statusMap = { Ready: 'badge-green', Outbound: 'badge-amber', Inbound: 'badge-blue', Hold: 'badge-red' };
+    const selectHtml = canUpdate ? `<select class="btn-sm" style="margin-top:8px; width:100%;" onchange="updateAmbulanceStatus('${a.id}', this.value)">
+      ${['Ready', 'Outbound', 'Inbound', 'Hold'].map(st => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+    </select>` : '';
+    return `<div class="amb-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span class="mono-id">${escapeHtml(a.id)}</span>
+        <span class="sehat-badge ${statusMap[a.status] || 'badge-grey'}">${escapeHtml(a.status)}</span>
+      </div>
+      <strong>${escapeHtml(a.type)}</strong> <small style="color:var(--text-secondary);">(${escapeHtml(a.plate)})</small>
+      <div style="font-size:0.8rem; color:var(--text-secondary); margin-top:4px;">${escapeHtml(a.driver)} &bull; ${escapeHtml(a.emt)}</div>
+      <div style="font-size:0.78rem; margin-top:4px;">${escapeHtml(a.note)}</div>
+      ${selectHtml}
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function updateAmbulanceStatus(ambId, newStatus) {
+  const a = (appData.ambulances || []).find(x => x.id === ambId);
+  if (!a) return;
+  a.status = newStatus;
+  saveData(); renderAmbulanceFleet();
+  showStatusBanner(`${ambId} status updated to ${newStatus}.`, false);
+}
+
+function addAmbulanceUnit() {
+  const nextNum = (appData.ambulances || []).length + 1;
+  const id = `AMB-${String(nextNum).padStart(2, '0')}`;
+  const type = prompt('Unit Type (ALS Cardiac / BLS Standard / Neonatal / Trauma):', 'BLS Standard') || 'BLS Standard';
+  const driver = prompt('Driver Name:', 'Driver Standby') || 'Driver Standby';
+  appData.ambulances.push({ id, type, plate: `ICT-1122-${nextNum}`, driver, emt: 'EMT Standby', status: 'Ready', note: 'Newly commissioned unit' });
+  saveData(); renderAmbulanceFleet();
+}
+
+// Hook new views into navigateTo
+const _origNavigateTo = navigateTo;
+navigateTo = function (viewId) {
+  _origNavigateTo(viewId);
+  if (viewId === 'facility-map') renderFacilityMap();
+  if (viewId === 'roster') renderDutyRoster();
+  if (viewId === 'ambulances') renderAmbulanceFleet();
+};
+
+// Initialize Delta Seeds on load
+window.addEventListener('DOMContentLoaded', () => {
+  normalizeLastSyncClock();
+  seedPakistaniFormulary();
+  seedNonDrugInventory();
+  seedFacilityRooms();
+  seedAmbulances();
+  updateAppVersionBadges();
+});

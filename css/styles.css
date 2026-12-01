@@ -152,3 +152,122 @@
   align-items: center;
   justify-content: center;
 }
+
+/* ==========================================================================
+   DELTA UPGRADE: EXECUTIVE CLINICAL PALETTE & COMPACT WORKSPACE
+   ========================================================================== */
+:root {
+  --bg-page: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F5F9;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #94A3B8;
+  --primary-blue: #0F766E;
+  --primary-blue-hover: #0D5E58;
+  --primary-blue-soft: #F0FDFA;
+  --accent-secondary: #2563EB;
+  --border-color: #E2E8F0;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --font-base: 14px;
+}
+
+body.dark-mode {
+  --bg-page: #090D16;
+  --bg-surface: #111827;
+  --bg-subtle: #1E293B;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --primary-blue: #14B8A6;
+  --primary-blue-hover: #0D9488;
+  --primary-blue-soft: rgba(20, 184, 166, 0.14);
+  --border-color: #1F2937;
+}
+
+body {
+  font-size: 14px;
+}
+
+.sidebar {
+  width: 236px;
+}
+.main-workspace {
+  margin-left: 236px;
+  padding: 20px 24px 64px 24px;
+}
+.nav-item {
+  padding: 7px 12px;
+  font-size: 0.84rem;
+}
+.nav-item svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+.nav-item.active {
+  background: var(--primary-blue-soft);
+  color: var(--primary-blue);
+  box-shadow: none;
+  border-left: 3px solid var(--primary-blue);
+}
+
+.btn, .form-group input, .form-group select, .filter-group select, .filter-group input, .inline-search-input {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.84rem;
+}
+
+.section-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.panel-card, .kpi-card {
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border-color);
+  padding: 16px;
+}
+
+/* Facility Floor Map */
+.floor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.room-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.room-card.closed-temp { border-left: 4px solid #b45309; }
+.room-card.closed-perm { border-left: 4px solid #b91c1c; opacity: 0.78; }
+.room-card.open-room { border-left: 4px solid #0F766E; }
+
+/* 24/7 Duty Roster */
+.shift-highlight {
+  background: var(--primary-blue-soft) !important;
+  border: 1px solid var(--primary-blue) !important;
+}
+
+/* Ambulance Fleet */
+.amb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.amb-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 14px;
+}
