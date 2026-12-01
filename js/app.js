@@ -12,6 +12,8 @@ const sb = window.supabase
   : null;
 
 const SUPER_ADMIN_EMAIL = 'muhammadhuzaifaaw@gmail.com';
+const APP_VERSION = 'v2.4';
+const APP_BUILD_DATE = '30 Nov 2026';
 
 const DEFAULT_EMAILJS_CFG = {
   publicKey: 'YIkYVPkUwWgfGA734',
@@ -216,7 +218,8 @@ function getInitialData() {
   return {
     patients: [], staff: [], labOrders: [], prescriptions: [],
     inventory: [], announcements: [],
-    requisitions: [], roleRequests: [], passwordResetRequests: [], patientComplaints: []
+    requisitions: [], roleRequests: [], passwordResetRequests: [], patientComplaints: [],
+    staffAccounts: []
   };
 }
 
@@ -226,6 +229,9 @@ if (!appData.requisitions) appData.requisitions = [];
 if (!appData.roleRequests) appData.roleRequests = [];
 if (!appData.passwordResetRequests) appData.passwordResetRequests = [];
 if (!appData.patientComplaints) appData.patientComplaints = [];
+if (!appData.staffAccounts) appData.staffAccounts = [];
+
+let lastSyncedAt = localStorage.getItem('sehat_erp_last_synced_v1') || null;
 
 let pendingVerificationUser = null;
 let lastDeletedSnapshot = null;
@@ -326,9 +332,80 @@ function showAttributionGroups(isAdmin) {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('hidden', !isAdmin);
   });
-  // cs-portal-credentials-section
-  const credSec = document.getElementById('cs-portal-credentials-section');
-  if (credSec) credSec.classList.toggle('hidden', !isAdmin);
+  // cs-portal-credentials-section & se-staff-credentials-section & staff-creds-col-hdr
+  ['cs-portal-credentials-section', 'se-staff-credentials-section', 'staff-creds-col-hdr'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !isAdmin);
+  });
+}
+
+/* ================= APP VERSION & SYNC TIMESTAMP BADGES ================= */
+function formatSyncTimestamp(isoOrDate) {
+  if (!isoOrDate) return `Updated ${APP_BUILD_DATE}`;
+  try {
+    const dt = new Date(isoOrDate);
+    if (isNaN(dt.getTime())) return `Updated ${APP_BUILD_DATE}`;
+    const dStr = dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const tStr = dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return `Synced: ${dStr}, ${tStr}`;
+  } catch (_) {
+    return `Updated ${APP_BUILD_DATE}`;
+  }
+}
+
+function updateAppVersionBadges() {
+  const syncLabel = formatSyncTimestamp(lastSyncedAt);
+  const sidebarEl = document.getElementById('sidebar-version-badge');
+  const mobileEl = document.getElementById('mobile-version-badge');
+  const authEl = document.getElementById('auth-version-badge');
+
+  if (sidebarEl) sidebarEl.innerHTML = `&copy; SEHAT ERP 2026 &bull; ${APP_VERSION} &bull; ${syncLabel}`;
+  if (mobileEl) mobileEl.textContent = APP_VERSION;
+  if (authEl) authEl.innerHTML = `SEHAT ERP ${APP_VERSION} &bull; Government Hospital Management System &bull; ${syncLabel}`;
+}
+
+/* ================= STAFF CREDENTIALS STORE HELPERS ================= */
+function syncStaffAccountLocal(entry) {
+  if (!entry) return;
+  if (!appData.staffAccounts) appData.staffAccounts = [];
+  const email = (entry.email || '').trim().toLowerCase();
+  const name = (entry.name || '').trim();
+  let existing = appData.staffAccounts.find(a =>
+    (email && a.email && a.email.toLowerCase() === email) ||
+    (name && a.name && a.name.toLowerCase() === name.toLowerCase())
+  );
+  if (!existing) {
+    existing = { email, name, password: entry.password || '', role: entry.role || '', hospital: entry.hospital || '', updatedAt: new Date().toISOString() };
+    appData.staffAccounts.unshift(existing);
+  } else {
+    if (email) existing.email = email;
+    if (name) existing.name = name;
+    if (entry.password !== undefined && entry.password !== '') existing.password = entry.password;
+    if (entry.role) existing.role = entry.role;
+    if (entry.hospital) existing.hospital = entry.hospital;
+    existing.updatedAt = new Date().toISOString();
+  }
+  saveData();
+}
+
+function getStaffCredentials(staff) {
+  if (!staff) return { email: '', password: '' };
+  const staffEmail = (staff.email || '').trim().toLowerCase();
+  const staffName = (staff.name || '').trim().toLowerCase();
+  const acc = (appData.staffAccounts || []).find(a =>
+    (staffEmail && a.email && a.email.toLowerCase() === staffEmail) ||
+    (staffName && a.name && a.name.toLowerCase() === staffName)
+  );
+  const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+  const localU = users.find(u =>
+    (staffEmail && u.email && u.email.toLowerCase() === staffEmail) ||
+    (acc && acc.email && u.email && u.email.toLowerCase() === acc.email.toLowerCase()) ||
+    (staffName && u.name && u.name.toLowerCase() === staffName)
+  );
+  return {
+    email: staff.email || (acc && acc.email) || (localU && localU.email) || '',
+    password: staff.staffPassword || (acc && acc.password) || ''
+  };
 }
 
 /* ================= PASSWORD VISIBILITY & THEME UI ================= */
@@ -441,6 +518,8 @@ function mapStaffFromDb(row) {
     specialization: row.specialization ?? '',
     hospital: row.hospital_name ?? row.hospital ?? '',
     phone: row.contact_number ?? row.phone ?? '',
+    email: row.email ?? row.login_email ?? '',
+    staffPassword: row.staff_password ?? row.password ?? '',
     onDuty
   };
 }
@@ -525,7 +604,27 @@ async function syncFromSupabase() {
     appData.prescriptions = sortDesc((rxRes.data || []).map(mapRxFromDb));
     appData.inventory = sortDesc((invRes.data || []).map(mapInventoryFromDb));
     appData.announcements = sortDesc((annRes.data || []).map(mapAnnouncementFromDb));
+
+    // Optionally hydrate staff_accounts credentials if available (non-blocking)
+    try {
+      const accRes = await sb.from('staff_accounts').select('*');
+      if (!accRes.error && Array.isArray(accRes.data)) {
+        accRes.data.forEach(acc => {
+          syncStaffAccountLocal({
+            email: acc.email || acc.login_email || '',
+            name: acc.full_name || acc.name || '',
+            password: acc.password || acc.temp_password || acc.staff_password || '',
+            role: acc.role || '',
+            hospital: acc.hospital_name || acc.hospital || ''
+          });
+        });
+      }
+    } catch (_) { }
+
+    lastSyncedAt = new Date().toISOString();
+    localStorage.setItem('sehat_erp_last_synced_v1', lastSyncedAt);
     saveData(); isCloudSynced = true;
+    updateAppVersionBadges();
     // Immediately render all modules, KPIs, and charts once Supabase live data lands
     renderDashboard();
     return true;
@@ -662,6 +761,7 @@ async function handleVerifyOTP(event) {
       }
       const sessionUser = buildSessionUser(activeUser, { name, role, hospital, email });
       localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionUser));
+      syncStaffAccountLocal({ name, email, password, role, hospital });
       pendingVerificationUser = null;
 
       if (requestAdmin) {
@@ -682,6 +782,7 @@ async function handleVerifyOTP(event) {
   users.push(localUser);
   localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
   localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(localUser));
+  syncStaffAccountLocal({ name, email, password, role, hospital });
 
   if (requestAdmin) {
     appData.roleRequests.push({ id: Date.now(), email, name, currentRole: role, requestedRole: 'Hospital Admin', status: 'Pending', date: new Date().toISOString().split('T')[0] });
@@ -708,6 +809,7 @@ async function handleLogin(event) {
       if (error) { errBox.textContent = error.message || 'Incorrect email or password.'; errBox.classList.remove('hidden'); return; }
       const sessionUser = buildSessionUser(data.user, { email });
       localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionUser));
+      syncStaffAccountLocal({ name: sessionUser.name, email, password, role: sessionUser.role, hospital: sessionUser.hospital });
       await initAuthenticatedApp();
       showStatusBanner(`Signed in as ${sessionUser.name} (${sessionUser.role})`, false);
       return;
@@ -1279,17 +1381,20 @@ async function saveStaff(event) {
   const isAdminPromotion = promoteAdmin && promoteAdmin.checked;
   const roleVal = document.getElementById('s-role').value.trim() || 'Doctor';
   const specVal = document.getElementById('s-spec').value.trim() || 'General Medicine';
-  const draft = { staffId, name: document.getElementById('s-name').value.trim(), role: roleVal, specialization: specVal, hospital: document.getElementById('s-hospital').value.trim(), phone: document.getElementById('s-phone').value.trim(), onDuty: true, isAdmin: isAdminPromotion };
+  const emailInput = document.getElementById('s-email');
+  const staffEmail = emailInput ? emailInput.value.trim().toLowerCase() : '';
+  const draft = { staffId, name: document.getElementById('s-name').value.trim(), role: roleVal, specialization: specVal, hospital: document.getElementById('s-hospital').value.trim(), phone: document.getElementById('s-phone').value.trim(), email: staffEmail, onDuty: true, isAdmin: isAdminPromotion };
   let staffMember = null;
   if (sb) {
     try {
       const dbPayload = { ...mapStaffToDb(draft), is_admin: isAdminPromotion ? true : null };
       const { data, error } = await sb.from('staff_directory').insert(mapStaffToDb(draft)).select().single();
       if (error) { showStatusBanner(`Error adding staff: ${error.message}`, false); return; }
-      staffMember = mapStaffFromDb(data); staffMember.isAdmin = isAdminPromotion; isCloudSynced = true;
+      staffMember = mapStaffFromDb(data); staffMember.isAdmin = isAdminPromotion; if (staffEmail && !staffMember.email) staffMember.email = staffEmail; isCloudSynced = true;
     } catch (err) { console.warn('saveStaff offline:', err); }
   }
   if (!staffMember) staffMember = { id: Date.now(), ...draft };
+  if (staffEmail) syncStaffAccountLocal({ name: staffMember.name, email: staffEmail, role: staffMember.role, hospital: staffMember.hospital });
   appData.staff.unshift(staffMember); saveData(); form.reset();
   if (promoteAdmin) promoteAdmin.checked = false;
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
@@ -1308,6 +1413,29 @@ function openStaffEditModal(staffId) {
   document.getElementById('se-hospital').value = s.hospital || '';
   const adminCb = document.getElementById('se-is-admin');
   if (adminCb) adminCb.checked = !!(s.isAdmin || s.role === 'Hospital Admin');
+
+  // Populate Staff Account Credentials (visible to Super Admin & Hospital Admin)
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || {};
+  const isAdmin = isAdminRole(session.role);
+  const credsSec = document.getElementById('se-staff-credentials-section');
+  if (credsSec) credsSec.classList.toggle('hidden', !isAdmin);
+
+  const creds = getStaffCredentials(s);
+  const emailEl = document.getElementById('se-login-email');
+  const pwEl = document.getElementById('se-staff-password');
+  const newPwEl = document.getElementById('se-new-staff-password');
+  const toggleBtn = document.getElementById('se-staff-pw-toggle');
+  if (emailEl) emailEl.value = creds.email || '';
+  if (pwEl) {
+    pwEl.type = 'password';
+    pwEl.value = creds.password || '';
+  }
+  if (newPwEl) newPwEl.value = '';
+  if (toggleBtn) {
+    toggleBtn.innerHTML = EYE_OPEN_SVG;
+    toggleBtn.setAttribute('aria-label', 'Show password');
+  }
+
   openModal('staff-edit-modal');
 }
 
@@ -1321,11 +1449,17 @@ async function saveStaffEdit(event) {
   const newHosp = document.getElementById('se-hospital').value.trim();
   const isAdminCb = document.getElementById('se-is-admin');
   const makeAdmin = isAdminCb && isAdminCb.checked;
+  const emailEl = document.getElementById('se-login-email');
+  const editedEmail = emailEl ? emailEl.value.trim().toLowerCase() : '';
 
   s.role = newRole || s.role;
   s.specialization = newSpec || s.specialization;
   s.hospital = newHosp || s.hospital;
   s.isAdmin = makeAdmin;
+  if (editedEmail) {
+    s.email = editedEmail;
+    syncStaffAccountLocal({ name: s.name, email: editedEmail, role: makeAdmin ? 'Hospital Admin' : s.role, hospital: s.hospital });
+  }
 
   if (sb) {
     try {
@@ -1339,6 +1473,140 @@ async function saveStaffEdit(event) {
   }
   saveData(); closeModal('staff-edit-modal'); renderAll();
   showStatusBanner(`Updated ${s.name}: Role → ${s.role}${makeAdmin ? ' (Hospital Admin)' : ''}.`, false);
+}
+
+async function saveStaffAccountPassword() {
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || {};
+  if (!isAdminRole(session.role)) {
+    showStatusBanner('Only Super Admin or Hospital Admin can reset staff passwords.', false);
+    return;
+  }
+  const id = Number(document.getElementById('se-staff-id').value);
+  const s = appData.staff.find(x => x.id === id);
+  if (!s) return;
+
+  const emailEl = document.getElementById('se-login-email');
+  const newPwEl = document.getElementById('se-new-staff-password');
+  const staffEmail = (emailEl ? emailEl.value.trim().toLowerCase() : '') || getStaffCredentials(s).email;
+  const newPw = newPwEl ? newPwEl.value.trim() : '';
+
+  if (!newPw || newPw.length < 6) {
+    showStatusBanner('Please enter a new staff password (minimum 6 characters).', false);
+    return;
+  }
+
+  if (staffEmail) s.email = staffEmail;
+  s.staffPassword = newPw;
+  syncStaffAccountLocal({ name: s.name, email: staffEmail, password: newPw, role: s.isAdmin ? 'Hospital Admin' : s.role, hospital: s.hospital });
+
+  // Update local auth store (STORAGE_KEYS.USERS) if applicable
+  if (staffEmail) {
+    const pwHash = await hashPassword(newPw);
+    let users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+    const idx = users.findIndex(u => u.email && u.email.toLowerCase() === staffEmail);
+    if (idx >= 0) {
+      users[idx].passwordHash = pwHash;
+    } else {
+      users.push({
+        id: 'USR-' + Date.now(),
+        name: s.name,
+        role: normalizeRole(s.isAdmin ? 'Hospital Admin' : s.role),
+        hospital: s.hospital,
+        email: staffEmail,
+        passwordHash: pwHash,
+        verified: true
+      });
+    }
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+  }
+
+  // Update staff_accounts in Supabase cleanly without breaking if RLS/schema differs
+  if (sb && staffEmail) {
+    try {
+      await sb.from('staff_accounts').upsert({
+        email: staffEmail,
+        full_name: s.name,
+        role: s.isAdmin ? 'Hospital Admin' : s.role,
+        hospital_name: s.hospital,
+        password: newPw
+      }, { onConflict: 'email' });
+      isCloudSynced = true;
+    } catch (_) {
+      try {
+        await sb.from('staff_accounts').update({ password: newPw }).eq('email', staffEmail);
+      } catch (_) { }
+    }
+  }
+
+  const pwEl = document.getElementById('se-staff-password');
+  if (pwEl) pwEl.value = newPw;
+  if (newPwEl) newPwEl.value = '';
+
+  logAuditEvent('STAFF_PASSWORD_RESET', `Password updated for ${s.name}${staffEmail ? ` (${staffEmail})` : ''} by ${session.name || 'Admin'}`);
+  saveData();
+  renderStaffTable();
+  showStatusBanner(`Staff password updated for ${s.name}.`, false);
+}
+
+async function sendStaffCredentialEmail() {
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || {};
+  if (!isAdminRole(session.role)) return;
+  const id = Number(document.getElementById('se-staff-id').value);
+  const s = appData.staff.find(x => x.id === id);
+  if (!s) return;
+
+  const emailEl = document.getElementById('se-login-email');
+  const pwEl = document.getElementById('se-staff-password');
+  const newPwEl = document.getElementById('se-new-staff-password');
+  const staffEmail = (emailEl ? emailEl.value.trim().toLowerCase() : '') || getStaffCredentials(s).email;
+  const pwToSend = (newPwEl && newPwEl.value.trim()) || (pwEl && pwEl.value.trim()) || getStaffCredentials(s).password;
+
+  if (!staffEmail) {
+    showStatusBanner('Enter the staff member\'s registered Login Email first.', false);
+    return;
+  }
+  if (!pwToSend) {
+    showStatusBanner('Save or enter a password before sending the credential email.', false);
+    return;
+  }
+
+  const emailCfg = getEmailConfig();
+  if (!emailCfg.publicKey || !emailCfg.serviceId || !emailCfg.templateId || !window.emailjs) {
+    showStatusBanner('EmailJS is not configured in Settings.', false);
+    return;
+  }
+
+  try {
+    emailjs.init(emailCfg.publicKey);
+    await emailjs.send(emailCfg.serviceId, emailCfg.templateId, {
+      to_name: s.name,
+      to_email: staffEmail,
+      hospital_name: `${s.hospital || 'SEHAT ERP'} — Updated Staff Credentials`,
+      otp_code: `Login Email: ${staffEmail} | Password: ${pwToSend}`
+    });
+    logAuditEvent('STAFF_CREDENTIAL_EMAILED', `Sent updated credentials to ${s.name} (${staffEmail})`);
+    showStatusBanner(`Credential email sent to ${staffEmail} via EmailJS.`, false);
+  } catch (err) {
+    console.warn('sendStaffCredentialEmail failed:', err);
+    showStatusBanner('EmailJS dispatch failed. Verify EmailJS keys in Settings.', false);
+  }
+}
+
+function toggleTableStaffPw(staffId, btn) {
+  const span = document.getElementById(`stf-pw-mask-${staffId}`);
+  if (!span) return;
+  const s = appData.staff.find(x => x.id === staffId);
+  const creds = getStaffCredentials(s);
+  const isMasked = span.getAttribute('data-masked') !== 'false';
+  if (isMasked) {
+    span.textContent = creds.password || 'Not set';
+    span.setAttribute('data-masked', 'false');
+    if (btn) btn.innerHTML = EYE_OFF_SVG;
+  } else {
+    span.textContent = creds.password ? '••••••••' : 'Not set';
+    span.setAttribute('data-masked', 'true');
+    if (btn) btn.innerHTML = EYE_OPEN_SVG;
+  }
 }
 
 async function saveLabOrder(event) {
@@ -1584,8 +1852,12 @@ async function provisionUser(event) {
     try {
       const { error } = await sb.auth.signUp({ email, password, options: { data: { name, role, hospital } } });
       if (error) { showStatusBanner(`Error creating user: ${error.message}`, false); return; }
+      try {
+        await sb.from('staff_accounts').upsert({ email, full_name: name, role, hospital_name: hospital, password }, { onConflict: 'email' });
+      } catch (_) { }
     } catch (err) { console.warn('Provision user offline:', err); }
   }
+  syncStaffAccountLocal({ name, email, password, role, hospital });
 
   // Email credentials
   const emailCfg = getEmailConfig();
@@ -1640,6 +1912,18 @@ async function resetPassword(id) {
   if (!req) return;
   const newPw = document.getElementById(`newpw-${id}`).value.trim() || 'Sehat@Reset2026';
   req.status = 'Completed';
+  syncStaffAccountLocal({ email: req.email, password: newPw });
+  const pwHash = await hashPassword(newPw);
+  let users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+  const uIdx = users.findIndex(u => u.email && u.email.toLowerCase() === req.email.toLowerCase());
+  if (uIdx >= 0) {
+    users[uIdx].passwordHash = pwHash;
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+  }
+  if (sb) {
+    try { await sb.from('staff_accounts').update({ password: newPw }).eq('email', req.email); } catch (_) { }
+  }
+  logAuditEvent('STAFF_PASSWORD_RESET', `Admin reset password for ${req.email} via queue`);
   saveData();
 
   const emailCfg = getEmailConfig();
@@ -1909,14 +2193,49 @@ function renderPatientsTable() {
 
 function renderStaffTable() {
   const tbody = document.getElementById('staff-table-body');
+  if (!tbody) return;
   const perms = currentRolePolicy.permissions;
-  if (appData.staff.length === 0) { tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members added yet.</td></tr>'; return; }
+  const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION)) || {};
+  const canManageCreds = isAdminRole(session.role);
+  const credsHdr = document.getElementById('staff-creds-col-hdr');
+  if (credsHdr) credsHdr.classList.toggle('hidden', !canManageCreds);
+
+  const colSpan = canManageCreds ? 9 : 8;
+  if (appData.staff.length === 0) { tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:24px; color:var(--text-secondary);">No staff members added yet.</td></tr>`; return; }
+
   tbody.innerHTML = appData.staff.map(s => {
     const actions = [];
     if (perms.addStaff) actions.push(`<button class="btn btn-secondary btn-sm" onclick="openStaffEditModal(${s.id})">Edit Role / Dept</button>`);
-    if (perms.deleteStaff) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${s.name}')">Remove</button>`);
+    if (perms.deleteStaff) actions.push(`<button class="btn-danger-outline" onclick="deleteRecord('staff', ${s.id}, '${escapeHtml(s.name)}')">Remove</button>`);
     const actionHtml = actions.length ? actions.join(' ') : '<span style="color:var(--text-muted); font-size:0.78rem;">Read-Only</span>';
-    return `<tr><td><strong>${s.staffId}</strong></td><td>${s.name}</td><td>${s.role}</td><td>${s.specialization}</td><td>${s.hospital}</td><td>${s.phone}</td><td><span class="status-pill ${s.onDuty === false ? 'status-warn' : 'status-ok'}">${s.onDuty === false ? 'Off Duty' : 'On Duty'}</span></td><td>${actionHtml}</td></tr>`;
+
+    let credsCellHtml = '';
+    if (canManageCreds) {
+      const creds = getStaffCredentials(s);
+      const maskedText = creds.password ? '••••••••' : 'Not set';
+      credsCellHtml = `<td data-label="Account Credentials">
+        <div class="staff-creds-cell">
+          <small style="color:var(--text-secondary); display:block;">${creds.email ? escapeHtml(creds.email) : 'No login email'}</small>
+          <div style="display:inline-flex; align-items:center; gap:4px; margin-top:2px;">
+            <code id="stf-pw-mask-${s.id}" data-masked="true" style="font-size:0.78rem;">${maskedText}</code>
+            <button type="button" class="icon-btn" style="padding:2px;" onclick="toggleTableStaffPw(${s.id}, this)" aria-label="Show / Hide Password" title="Show / Hide Password">${EYE_OPEN_SVG}</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:0.72rem;" onclick="openStaffEditModal(${s.id})">Reset</button>
+          </div>
+        </div>
+      </td>`;
+    }
+
+    return `<tr>
+      <td><span class="mono-id">${s.staffId}</span></td>
+      <td><strong>${escapeHtml(s.name)}</strong></td>
+      <td>${escapeHtml(s.role)}</td>
+      <td>${escapeHtml(s.specialization)}</td>
+      <td>${escapeHtml(s.hospital)}</td>
+      <td>${escapeHtml(s.phone)}</td>
+      ${credsCellHtml}
+      <td>${renderStatusBadge(s.onDuty === false ? 'Off Duty' : 'On Duty')}</td>
+      <td>${actionHtml}</td>
+    </tr>`;
   }).join('');
 }
 
@@ -2290,6 +2609,7 @@ function saveEmailConfig(event) {
 window.addEventListener('DOMContentLoaded', async () => {
   if (localStorage.getItem(STORAGE_KEYS.THEME) === 'dark') document.body.classList.add('dark-mode');
   syncThemeToggleUI();
+  updateAppVersionBadges();
 
   if (sb) {
     try {
@@ -2344,7 +2664,7 @@ function renderStatusBadge(status) {
 }
 
 function escapeHtml(str) {
-  if (!str) return '';
+  if (str === null || str === undefined) return '';
   return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
 

@@ -173,6 +173,10 @@
           <button type="submit" class="btn btn-primary">Verify & Activate Account</button>
         </div>
       </form>
+
+      <div class="auth-version-footer" id="auth-version-badge">
+        SEHAT ERP v2.4 &bull; Government Hospital Management System &bull; Updated 30 Nov 2026
+      </div>
     </div>
   </div>
 
@@ -221,9 +225,12 @@
 
     <!-- Mobile Top Header (visible <= 768px) -->
     <div class="mobile-header">
-      <button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Toggle Menu"
-        style="display:inline-block;">&#9776;</button>
-      <img src="SEHAT ERP Healthcare Logo.png" alt="SEHAT ERP" class="brand-logo-img" />
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Toggle Menu"
+          style="display:inline-block;">&#9776;</button>
+        <img src="SEHAT ERP Healthcare Logo.png" alt="SEHAT ERP" class="brand-logo-img" />
+        <span class="mobile-version-pill" id="mobile-version-badge">v2.4</span>
+      </div>
       <div class="mobile-header-actions">
         <button id="mobile-theme-toggle" class="theme-toggle-btn" onclick="toggleDarkMode()" aria-label="Toggle Theme"
           title="Toggle Light / Dark Theme" style="padding:6px 10px; font-size:0.76rem;">
@@ -352,7 +359,7 @@
       </div>
 
       <div class="sidebar-footer">
-        <p class="copyright">&copy; SEHAT ERP. 2026</p>
+        <p class="copyright" id="sidebar-version-badge">&copy; SEHAT ERP 2026 &bull; v2.4 &bull; Updated 30 Nov 2026</p>
         <p class="footer-desc">SEHAT Platform is an integrated solution for Government Hospital Management.</p>
       </div>
     </aside>
@@ -685,6 +692,7 @@
                   <th>Specialization</th>
                   <th>Hospital / Ward</th>
                   <th>Contact</th>
+                  <th id="staff-creds-col-hdr" class="hidden">Account Credentials</th>
                   <th>Duty Status</th>
                   <th>Actions</th>
                 </tr>
@@ -1269,8 +1277,12 @@
           <div class="form-group"><label for="s-hospital">Hospital / Ward</label><input type="text" id="s-hospital"
               placeholder="e.g. DHQ Hospital Haripur" required /></div>
         </div>
-        <div class="form-group"><label for="s-phone">Contact Number</label><input type="text" id="s-phone"
-            placeholder="e.g. 0300-1234567" required /></div>
+        <div class="form-row">
+          <div class="form-group"><label for="s-phone">Contact Number</label><input type="text" id="s-phone"
+              placeholder="e.g. 0300-1234567" required /></div>
+          <div class="form-group"><label for="s-email">Login Email (optional)</label><input type="email" id="s-email"
+              placeholder="e.g. dr.ayesha@sehat.gov.pk" /></div>
+        </div>
         <!-- Admin Promotion: shown only to SA -->
         <div class="admin-request-row attribution-group hidden" id="staff-admin-promote-row">
           <input type="checkbox" id="s-promote-admin" />
@@ -1310,6 +1322,35 @@
         <div class="admin-request-row">
           <input type="checkbox" id="se-is-admin" />
           <label for="se-is-admin">Hospital Admin access (grants admin RBAC role)</label>
+        </div>
+        <!-- Staff Account Credentials (Super Admin & Hospital Admin only) -->
+        <div class="attribution-group hidden" id="se-staff-credentials-section">
+          <div style="border-top:1px solid var(--border-color); margin:12px 0 10px; padding-top:12px;">
+            <strong style="color:var(--primary-blue); display:block; margin-bottom:8px;">🔑 Staff Account Credentials</strong>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="se-login-email">Registered Login Email</label>
+                <input type="email" id="se-login-email" placeholder="e.g. staff@sehat.gov.pk" />
+              </div>
+              <div class="form-group">
+                <label for="se-staff-password">Staff Account Password</label>
+                <div class="password-input-wrapper">
+                  <input type="password" id="se-staff-password" readonly placeholder="Not set" style="background:var(--bg-page);color:var(--text-secondary);" />
+                  <button type="button" class="password-toggle-btn" id="se-staff-pw-toggle" onclick="togglePasswordVisibility('se-staff-password', this)" aria-label="Show / Hide Staff Password" title="Show / Hide Staff Password">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+              <div class="form-group" style="flex:1; min-width:160px; margin-bottom:0;">
+                <label for="se-new-staff-password">Set / Reset Staff Password</label>
+                <input type="text" id="se-new-staff-password" placeholder="Enter new password (min 6 chars)" />
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="saveStaffAccountPassword()" style="margin-bottom:4px;">💾 Save Password</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="sendStaffCredentialEmail()" style="margin-bottom:4px;">📧 Send Credential Email</button>
+            </div>
+          </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('staff-edit-modal')">Cancel</button>
