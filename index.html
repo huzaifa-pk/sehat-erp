@@ -334,13 +334,30 @@
           </button>
 
           <button class="nav-item" data-view="ambulances" onclick="navigateTo('ambulances')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
               <rect x="1" y="3" width="15" height="13" />
               <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
               <circle cx="5.5" cy="18.5" r="2.5" />
               <circle cx="18.5" cy="18.5" r="2.5" />
             </svg>
             <span>Ambulance Fleet</span>
+          </button>
+
+          <button class="nav-item" data-view="medical-board" onclick="navigateTo('medical-board')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="8.5" cy="7" r="4" />
+              <polyline points="17 11 19 13 23 9" />
+            </svg>
+            <span>Medical Board</span>
+          </button>
+
+          <button class="nav-item" data-view="payroll" onclick="navigateTo('payroll')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <rect x="2" y="5" width="20" height="14" rx="2" />
+              <line x1="2" y1="10" x2="22" y2="10" />
+            </svg>
+            <span>Payroll &amp; Accounts</span>
           </button>
 
           <button class="nav-item" data-view="announcements" onclick="navigateTo('announcements')">
@@ -975,6 +992,29 @@
         <div id="ambulances-content"></div>
       </section>
 
+      <!-- ================= VIEW 6e: 5-MEMBER TERTIARY REFERRAL MEDICAL BOARD ================= -->
+      <section id="view-medical-board" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>5-Member Tertiary Referral Medical Board</h2>
+            <p class="section-desc">Statutory Review: DHO (Chair), MS (Deputy Chair), Senior Surgeon, Head Nurse &amp; Referring Dept Head.</p>
+          </div>
+        </div>
+        <div id="medical-board-content"></div>
+      </section>
+
+      <!-- ================= VIEW 6f: KPK HEALTH PAYROLL & ACCOUNTS ================= -->
+      <section id="view-payroll" class="view-section hidden">
+        <div class="section-toolbar">
+          <div>
+            <h2>KPK Health Department Payroll &amp; Accounts</h2>
+            <p class="section-desc">BPS Salary Structure, DHO Bonus Authorization &amp; Monthly Salary Disbursement (30th / 28th Feb).</p>
+          </div>
+          <div class="toolbar-actions" id="payroll-toolbar"></div>
+        </div>
+        <div id="payroll-content"></div>
+      </section>
+
       <!-- ================= VIEW 7: ANNOUNCEMENTS ================= -->
       <section id="view-announcements" class="view-section hidden">
         <div class="section-toolbar">
@@ -1299,6 +1339,10 @@
         <button class="close-btn" onclick="closeModal('patient-modal')" aria-label="Close">&times;</button>
       </div>
       <form onsubmit="savePatient(event)">
+        <div class="form-group">
+          <label for="p-existing-mr">Existing MR# (Optional — Check-in Returning Patient for New OPD Date)</label>
+          <input type="text" id="p-existing-mr" list="patients-datalist" placeholder="Leave blank for new patient, or select existing MR#" onchange="prefillReturningPatient(this.value)" />
+        </div>
         <div class="form-row">
           <div class="form-group"><label for="p-name">Patient Full Name</label><input type="text" id="p-name"
               required /></div>
@@ -1550,6 +1594,7 @@
             <option value="Hepatitis B &amp; C Screening (HBsAg / Anti-HCV)">Hepatitis B &amp; C Screening</option>
             <optgroup label="Radiology &amp; Imaging">
               <option value="X-Ray Chest PA">X-Ray Chest PA</option>
+              <option value="X-Ray PNS (Paranasal Sinuses)">X-Ray PNS (Paranasal Sinuses)</option>
               <option value="X-Ray KUB">X-Ray KUB</option>
               <option value="X-Ray Spine / Limbs / Pelvis">X-Ray Spine / Limbs / Pelvis</option>
               <option value="Ultrasound Abdomen &amp; Pelvis">Ultrasound Abdomen &amp; Pelvis</option>
@@ -2013,6 +2058,20 @@
           <label>Test &amp; Patient</label>
           <input type="text" id="lr-title" readonly style="background:var(--bg-subtle);" />
         </div>
+        <div class="form-group">
+          <label for="lr-template-select">Load Standard Clinical Report Template</label>
+          <select id="lr-template-select" onchange="applyLabReportTemplate(this.value)">
+            <option value="">-- Choose a standard report template (editable) --</option>
+            <option value="xray-pns-normal">X-Ray PNS — Normal Study</option>
+            <option value="xray-pns-sinusitis">X-Ray PNS — Maxillary Sinusitis</option>
+            <option value="xray-chest-pa">X-Ray Chest PA — Normal Cardiopulmonary</option>
+            <option value="usg-abdomen">Ultrasound Abdomen &amp; Pelvis</option>
+            <option value="cbc-complete">CBC Complete Panel</option>
+            <option value="lfts">Liver Function Tests (LFTs)</option>
+            <option value="rfts">Renal Function Tests (RFTs)</option>
+            <option value="ecg-12">12-Lead ECG — Normal Sinus Rhythm</option>
+          </select>
+        </div>
         <div class="form-row">
           <div class="form-group">
             <label for="lr-value">Quantitative / Qualitative Value</label>
@@ -2037,6 +2096,10 @@
               <option value="Critical">Critical Value</option>
             </select>
           </div>
+        </div>
+        <div class="form-group">
+          <label for="lr-findings">Structured Clinical Findings &amp; Impression</label>
+          <textarea id="lr-findings" rows="4" placeholder="Detailed diagnostic findings and clinical impression..."></textarea>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('lab-result-modal')">Cancel</button>
@@ -2328,6 +2391,17 @@
           <button type="submit" class="btn btn-primary">Submit to Medical Board</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 20. 5-Member Medical Board Case Review Modal -->
+  <div id="medical-board-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>Medical Board Tertiary Referral Review</h3>
+        <button class="close-btn" onclick="closeModal('medical-board-modal')" aria-label="Close">&times;</button>
+      </div>
+      <div id="mb-modal-body"></div>
     </div>
   </div>
 

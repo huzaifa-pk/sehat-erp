@@ -1063,7 +1063,7 @@ function toggleElementVisibility(el, isVisible) {
 
 function applyRoleConstraints(user) {
   let role = normalizeRole(user.role);
-  if (user.email && user.email.toLowerCase() === SUPER_ADMIN_EMAIL) role = 'Super Admin';
+  if (!user.roleOverride && user.email && user.email.toLowerCase() === SUPER_ADMIN_EMAIL) role = 'Super Admin';
   const policy = ROLE_POLICIES[role] || getRolePolicy(role);
   currentRolePolicy = policy;
   const perms = policy.permissions;
@@ -1133,7 +1133,7 @@ async function initAuthenticatedApp() {
   const session = JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION));
   if (!session) return;
   session.role = normalizeRole(session.role);
-  if (session.email && session.email.toLowerCase() === SUPER_ADMIN_EMAIL) session.role = 'Super Admin';
+  if (!session.roleOverride && session.email && session.email.toLowerCase() === SUPER_ADMIN_EMAIL) session.role = 'Super Admin';
 
   document.getElementById('auth-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
@@ -2316,7 +2316,7 @@ function renderClinicalTables() {
     } else {
       labBody.innerHTML = filteredLabs.map(l => {
         const actions = [];
-        if (perms.editLab) {
+        if (l.status === "Result Ready" && normalizeRole((getCurrentSession() || {}).role) === "Doctor / Physician") { actions.push(`<button class="btn btn-secondary btn-sm" onclick="requestLabReEvaluation(${Number(l.id)})">Request Re-Eval</button>`); } if (perms.editLab) {
           actions.push(`<button class="btn btn-primary btn-sm" onclick="openLabResultModal(${l.id})">Enter Result</button>`);
         }
         if (perms.deleteLab) {
@@ -5300,4 +5300,569 @@ const _origRenderReqTable = renderRequisitionsTable;
 renderRequisitionsTable = function () {
   _origRenderReqTable();
   renderProcurementPipeline();
+};
+
+
+/* ==========================================================================
+   FINAL ARCHITECTURAL OVERHAUL:
+   1. MULTI-ROLE LOGIN ROUTING FOR muhammadhuzaifaaw@gmail.com (DHO / MS / DR)
+   2. STRICT PATIENT ISOLATION, MO TRIAGE & MULTI-DATE VISIT HISTORY
+   3. 5-MEMBER TERTIARY REFERRAL MEDICAL BOARD + KP HEALTH SECRETARY NOTICE
+   4. LAB/RADIOLOGY TEMPLATES, STRICT EDIT LOCK & DOCTOR RE-EVALUATION
+   5. KPK HEALTH PAYSCALE PAYROLL & ACCOUNTS OFFICER MODULE
+   ========================================================================== */
+
+// 1. Add Medical Superintendent & Financial / Accounts Officer policies + new views
+ROLE_POLICIES['Medical Superintendent'] = {
+  views: ['dashboard', 'patients', 'staff', 'clinical', 'pharmacy', 'inventory', 'requisitions', 'facility-map', 'roster', 'ambulances', 'medical-board', 'announcements', 'reports', 'settings'],
+  banner: {
+    badge: 'Medical Superintendent (MS)',
+    title: 'Hospital Executive & Medical Board Co-Chair',
+    desc: 'Facility-wide clinical oversight, Medical Board deputy sign-off (when DHO absent/delegated), and operational governance.',
+    scope: 'Facility Executive Scope'
+  },
+  permissions: {
+    addPatient: true, editPatient: true, deletePatient: true,
+    addStaff: true, deleteStaff: true,
+    addLab: true, editLab: false, deleteLab: false,
+    addRx: true, editRx: false, deleteRx: false,
+    addInventory: true, restockInventory: true, dispenseInventory: false, deleteInventory: false,
+    postAnnouncement: true, deleteAnnouncement: true,
+    manageEmailSettings: false, prioritizeClinical: null, manageClinicalStatus: true, submitRequisition: true
+  }
+};
+
+ROLE_POLICIES['Financial / Accounts Officer'] = {
+  views: ['dashboard', 'payroll', 'requisitions', 'facility-map', 'roster', 'announcements', 'reports', 'settings'],
+  banner: {
+    badge: 'Financial / Accounts Officer',
+    title: 'Hospital Accounts & KPK BPS Payroll Disbursement',
+    desc: 'Process monthly KPK Health Department BPS salary disbursements (30th / 28th Feb) and financial audit summaries.',
+    scope: 'Accounts & Payroll Scope'
+  },
+  permissions: {
+    addPatient: false, editPatient: false, deletePatient: false,
+    addStaff: false, deleteStaff: false,
+    addLab: false, editLab: false, deleteLab: false,
+    addRx: false, editRx: false, deleteRx: false,
+    addInventory: false, restockInventory: false, dispenseInventory: false, deleteInventory: false,
+    postAnnouncement: false, deleteAnnouncement: false,
+    manageEmailSettings: false, prioritizeClinical: null, manageClinicalStatus: false, submitRequisition: true
+  }
+};
+
+// Strictly block Admins from editing Lab/Radiology reports
+if (ROLE_POLICIES['Super Admin']) ROLE_POLICIES['Super Admin'].permissions.editLab = false;
+if (ROLE_POLICIES['Hospital Admin']) ROLE_POLICIES['Hospital Admin'].permissions.editLab = false;
+
+// Add 'medical-board' & 'payroll' views to authorized roles
+if (ROLE_POLICIES['Super Admin']) {
+  ['medical-board', 'payroll'].forEach(v => {
+    if (!ROLE_POLICIES['Super Admin'].views.includes(v)) ROLE_POLICIES['Super Admin'].views.push(v);
+  });
+}
+if (ROLE_POLICIES['Doctor / Physician'] && !ROLE_POLICIES['Doctor / Physician'].views.includes('medical-board')) {
+  ROLE_POLICIES['Doctor / Physician'].views.push('medical-board');
+}
+if (ROLE_POLICIES['Hospital Admin'] && !ROLE_POLICIES['Hospital Admin'].views.includes('payroll')) {
+  ROLE_POLICIES['Hospital Admin'].views.push('payroll');
+}
+
+// Intercept handleLogin for muhammadhuzaifaaw@gmail.com multi-role routing
+const _origHandleLogin = handleLogin;
+handleLogin = async function (event) {
+  event.preventDefault();
+  const email = document.getElementById('login-email').value.trim().toLowerCase();
+  const password = document.getElementById('login-password').value;
+  const errBox = document.getElementById('login-error');
+  errBox.classList.add('hidden');
+
+  if (email === SUPER_ADMIN_EMAIL && (password === 'sehat@2026' || password === 'sehat@2027')) {
+    resetRateLimit();
+    const isMS = password === 'sehat@2026';
+    const sessionObj = {
+      id: isMS ? 'USR-MS-HUZAIFA' : 'USR-DOC-HUZAIFA',
+      name: isMS ? 'Dr. Muhammad Huzaifa (MS)' : 'Dr. Muhammad Huzaifa',
+      email,
+      role: isMS ? 'Medical Superintendent' : 'Doctor / Physician',
+      roleOverride: true,
+      hospital: 'DHQ Hospital Haripur',
+      isLocalSeed: true,
+      verified: true
+    };
+    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sessionObj));
+    await initAuthenticatedApp();
+    showStatusBanner(`Signed in as ${sessionObj.name} (${sessionObj.role})`, false);
+    return;
+  }
+
+  return _origHandleLogin(event);
+};
+
+// 2. Strict Doctor-Only Patient Isolation, First-Visit MO Triage & Multi-Date OPD History
+isPatientVisibleToSession = function (patient, session) {
+  if (!session || !patient) return false;
+  const role = normalizeRole(session.role);
+  if (role === 'Super Admin' || role === 'Hospital Admin' || role === 'Medical Superintendent' || role === 'Nurse / Triage') return true;
+  if (role === 'Doctor / Physician') {
+    const docName = (session.name || '').toLowerCase().replace(/^dr\.?\s*/i, '').replace(/\(ms\)/gi, '').trim();
+    const pDoc = (patient.doctor || '').toLowerCase().replace(/^dr\.?\s*/i, '').trim();
+    const referredDoc = (patient.referredToDoctor || patient.referredTo || '').toLowerCase().replace(/^dr\.?\s*/i, '').trim();
+    if (!docName) return false;
+    return (pDoc && (pDoc === docName || pDoc.includes(docName) || docName.includes(pDoc))) ||
+           (referredDoc && (referredDoc === docName || referredDoc.includes(docName) || docName.includes(referredDoc)));
+  }
+  return false;
+};
+
+// Enforce strict scoped patients in renderPatientsTable, refreshDashboard, populateDynamicDropdowns, handleGlobalSearch
+const _origRenderPatients = renderPatientsTable;
+renderPatientsTable = function () {
+  const tbody = document.getElementById('patients-table-body');
+  if (!tbody) return;
+  const perms = currentRolePolicy.permissions;
+  const searchInput = document.getElementById('patients-search-input');
+  const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
+  let list = getScopedPatients();
+  if (currentPatientChipFilter !== 'all') {
+    list = list.filter(p => (p.status || '').toLowerCase().includes(currentPatientChipFilter.toLowerCase()));
+  }
+  if (q) {
+    list = list.filter(p => (p.name || '').toLowerCase().includes(q) || (p.mrNumber || '').toLowerCase().includes(q) || (p.cnic || '').toLowerCase().includes(q));
+  }
+
+  const countLabel = document.getElementById('patients-count-label');
+  if (countLabel) countLabel.textContent = `Showing ${list.length} scoped patients`;
+
+  const totalPages = Math.max(1, Math.ceil(list.length / PATIENTS_PER_PAGE));
+  if (currentPatientPage > totalPages) currentPatientPage = totalPages;
+  const pageNumEl = document.getElementById('pat-page-num');
+  if (pageNumEl) pageNumEl.textContent = `${currentPatientPage} / ${totalPages}`;
+
+  const pageItems = list.slice((currentPatientPage - 1) * PATIENTS_PER_PAGE, currentPatientPage * PATIENTS_PER_PAGE);
+  if (pageItems.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-secondary);">No patients assigned to your scope.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = pageItems.map(p => {
+    const actions = [`<button class="btn btn-secondary btn-sm" onclick="openPatientDrawer(${Number(p.id)})">Details</button>`];
+    if (perms.editPatient) actions.push(`<button class="btn btn-primary btn-sm" onclick="openClinicalStatusModal(${Number(p.id)})">Manage</button>`);
+    if (perms.deletePatient) actions.push(`<button class="btn-danger-outline" onclick="promptArchiveRecord('patients', ${Number(p.id)}, '${escapeHtml(p.mrNumber)}')">Archive</button>`);
+    return `<tr>
+      <td data-label="MR Number"><span class="mono-id">${escapeHtml(p.mrNumber)}</span></td>
+      <td data-label="Patient Details"><strong>${escapeHtml(p.name)}</strong><br><small style="color:var(--text-secondary);">CNIC: ${maskCNIC(p.cnic)}</small></td>
+      <td data-label="Age / Gender">${Number(p.age || 0)}y / ${p.gender === 'F' || p.gender === 'Female' ? 'Female' : 'Male'}</td>
+      <td data-label="Encounter Info">${escapeHtml(p.department)}<br><small style="color:var(--text-secondary);">${escapeHtml(p.doctor)}</small></td>
+      <td data-label="Stay">${Number(p.stayDays || 0)}d</td>
+      <td data-label="Status">${renderStatusBadge(p.status)}</td>
+      <td data-label="Actions"><div class="actions-container">${actions.join(' ')}</div></td>
+    </tr>`;
+  }).join('');
+};
+
+const _origRefreshDash = refreshDashboard;
+refreshDashboard = function () {
+  const savedAll = appData.patients;
+  const scoped = getScopedPatients();
+  appData.patients = scoped;
+  try { _origRefreshDash(); } finally { appData.patients = savedAll; }
+};
+
+const _origPopDropdowns = populateDynamicDropdowns;
+populateDynamicDropdowns = function () {
+  const savedAll = appData.patients;
+  appData.patients = getScopedPatients();
+  try { _origPopDropdowns(); } finally { appData.patients = savedAll; }
+};
+
+handleGlobalSearch = function (query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return;
+  if (currentRolePolicy.views.includes('patients')) {
+    const fp = getScopedPatients().find(p => (p.name || '').toLowerCase().includes(q) || (p.mrNumber || '').toLowerCase().includes(q));
+    if (fp) { navigateTo('patients'); showStatusBanner(`Found patient ${fp.name} (${fp.mrNumber}).`, false); return; }
+  }
+  if (currentRolePolicy.views.includes('staff')) {
+    const fs = (appData.staff || []).find(s => (s.name || '').toLowerCase().includes(q) || (s.staffId || '').toLowerCase().includes(q));
+    if (fs) { navigateTo('staff'); showStatusBanner(`Found staff ${fs.name}.`, false); return; }
+  }
+  if (currentRolePolicy.views.includes('inventory')) {
+    const fi = (appData.inventory || []).find(i => (i.name || '').toLowerCase().includes(q) || (i.code || '').toLowerCase().includes(q));
+    if (fi) { navigateTo('inventory'); showStatusBanner(`Found item ${fi.name}.`, false); }
+  }
+};
+
+// Returning patient prefill + First-Visit Medical Officer (MO) triage + Multi-Date visitHistory
+function prefillReturningPatient(val) {
+  const mr = String(val || '').split(' - ')[0].trim();
+  const existing = (appData.patients || []).find(p => p.mrNumber === mr);
+  if (!existing) return;
+  document.getElementById('p-name').value = existing.name || '';
+  document.getElementById('p-cnic').value = existing.cnic || '';
+  document.getElementById('p-age').value = existing.age || '';
+  document.getElementById('p-gender').value = (existing.gender === 'Female' || existing.gender === 'F') ? 'F' : 'M';
+  document.getElementById('p-mr-preview').value = existing.mrNumber;
+}
+
+const _origSavePatient = savePatient;
+savePatient = async function (event) {
+  event.preventDefault();
+  const existingMrInput = (document.getElementById('p-existing-mr')?.value || '').split(' - ')[0].trim();
+  if (existingMrInput) {
+    const existing = (appData.patients || []).find(p => p.mrNumber === existingMrInput);
+    if (existing) {
+      if (!Array.isArray(existing.visitHistory)) existing.visitHistory = [];
+      const today = new Date().toISOString().split('T')[0];
+      existing.visitHistory.unshift({
+        visitDate: today,
+        department: document.getElementById('p-dept').value,
+        doctor: document.getElementById('p-doctor').value.trim(),
+        vitals: existing.vitals || {},
+        diagnosis: existing.diagnosis || '',
+        notes: 'Returning OPD Check-in',
+        followUpDate: existing.followUpDate || '',
+        followUpTime: existing.followUpTime || ''
+      });
+      existing.date = today;
+      existing.department = document.getElementById('p-dept').value;
+      existing.doctor = document.getElementById('p-doctor').value.trim();
+      saveData();
+      event.target.reset();
+      closeModal('patient-modal');
+      renderAll();
+      showStatusBanner(`Checked in returning patient ${existing.mrNumber} for ${formatDate(today)}.`, false);
+      return;
+    }
+  }
+
+  // First-visit Medical Officer (MO) Triage assignment if General Medicine / OPD Triage
+  const moStaff = (appData.staff || []).find(s => (s.role || '').toLowerCase().includes('medical officer') || (s.specialization === 'General Medicine' && isDoctorStaff(s)));
+  const docEl = document.getElementById('p-doctor');
+  if (docEl && !docEl.value.trim() && moStaff) docEl.value = moStaff.name;
+
+  await _origSavePatient(event);
+  if (appData.patients && appData.patients[0]) {
+    const latest = appData.patients[0];
+    latest.isFirstVisit = true;
+    latest.firstRegisteredAt = latest.firstRegisteredAt || new Date().toISOString();
+    latest.visitHistory = latest.visitHistory || [{
+      visitDate: latest.date, department: latest.department, doctor: latest.doctor,
+      vitals: {}, diagnosis: '', notes: 'Initial MO Triage / OPD Registration'
+    }];
+    saveData();
+  }
+};
+
+// Internal Specialist Referral Transfer in saveClinicalStatus (moves patient from Doctor A -> Doctor B)
+const _origSaveCS2 = saveClinicalStatus;
+saveClinicalStatus = async function (event) {
+  const id = Number(document.getElementById('cs-patient-id').value);
+  const p = appData.patients.find(x => x.id === id);
+  const referToggle = document.getElementById('cs-refer-toggle');
+  const prevDoctor = p ? p.doctor : '';
+
+  await _origSaveCS2(event);
+
+  if (p && referToggle && referToggle.checked && p.referredTo) {
+    if (!Array.isArray(p.referralHistory)) p.referralHistory = [];
+    p.referralHistory.unshift({
+      fromDoctor: prevDoctor,
+      toDoctor: p.referredTo,
+      toDept: p.referralDept,
+      urgency: p.referralUrgency,
+      note: p.referralNote,
+      date: new Date().toISOString()
+    });
+    // Transfer active ownership to Doctor B
+    p.doctor = p.referredTo;
+    p.department = p.referralDept || p.department;
+    p.referredToDoctor = p.referredTo;
+  }
+  if (p) {
+    if (!Array.isArray(p.visitHistory)) p.visitHistory = [];
+    p.visitHistory.unshift({
+      visitDate: new Date().toISOString().split('T')[0],
+      department: p.department,
+      doctor: p.doctor,
+      vitals: p.vitals || {},
+      diagnosis: p.diagnosis || '',
+      notes: p.treatmentNotes || '',
+      followUpDate: p.followUpDate || '',
+      followUpTime: p.followUpTime || ''
+    });
+    saveData();
+    renderAll();
+  }
+};
+
+// 3. 5-Member Tertiary Referral Medical Board (view-medical-board)
+function renderMedicalBoardView() {
+  const el = document.getElementById('medical-board-content');
+  if (!el) return;
+  const refs = appData.externalReferrals || [];
+  if (refs.length === 0) {
+    el.innerHTML = '<div class="panel-card"><p style="color:var(--text-secondary);">No External Tertiary Referrals pending Medical Board review.</p></div>';
+    return;
+  }
+  el.innerHTML = `<div class="panel-card"><div class="table-responsive"><table class="data-table">
+    <thead><tr><th>Ref Code</th><th>Patient</th><th>Target Tertiary Hospital</th><th>Gov Policy</th><th>Urgency</th><th>Board Status</th><th>Actions</th></tr></thead>
+    <tbody>${refs.map(r => `<tr>
+      <td><span class="mono-id">${escapeHtml(r.refCode)}</span></td>
+      <td><strong>${escapeHtml(r.patient)}</strong></td>
+      <td>${escapeHtml(r.hospital)}</td>
+      <td>${escapeHtml(r.policy)}</td>
+      <td>${renderStatusBadge(r.urgency)}</td>
+      <td>${renderStatusBadge(r.status)}</td>
+      <td><button class="btn btn-primary btn-sm" onclick="openMedicalBoardCaseModal(${Number(r.id)})">Open Board Case File</button></td>
+    </tr>`).join('')}</tbody>
+  </table></div></div>`;
+}
+
+function openMedicalBoardCaseModal(refId) {
+  const r = (appData.externalReferrals || []).find(x => x.id === refId);
+  if (!r) return;
+  if (!r.boardVotes) {
+    r.boardVotes = {
+      'District Health Officer (DHO)': { vote: 'Pending', note: '' },
+      'Medical Superintendent (MS)': { vote: 'Pending', note: '' },
+      'Senior Surgeon (Dr. Hamza Qureshi)': { vote: 'Pending', note: '' },
+      'Head Nurse (Hina Riaz)': { vote: 'Pending', note: '' },
+      'Referring Department Head': { vote: 'Pending', note: '' }
+    };
+  }
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  const canFinalApprove = role === 'Super Admin' || (role === 'Medical Superintendent' && r.dhoAbsentDelegated);
+  const readyAmbs = (appData.ambulances || []).filter(a => a.status === 'Ready');
+
+  const pat = (appData.patients || []).find(p => (r.patient || '').includes(p.mrNumber) || (r.patient || '').includes(p.name));
+  const patLabs = pat ? (appData.labOrders || []).filter(l => (l.patient || '').includes(pat.mrNumber)) : [];
+
+  document.getElementById('mb-modal-body').innerHTML = `
+    <div style="background:var(--bg-subtle); padding:12px; border-radius:8px; margin-bottom:12px; font-size:0.86rem;">
+      <strong>${escapeHtml(r.refCode)}</strong> &bull; Patient: <strong>${escapeHtml(r.patient)}</strong> &bull; To: <strong>${escapeHtml(r.hospital)}</strong><br>
+      Clinical Justification: ${escapeHtml(r.justification)}<br>
+      Diagnostic Reports Attached: ${patLabs.length ? patLabs.map(l => `${escapeHtml(l.testName)} (${escapeHtml(l.status)})`).join(', ') : 'None on file'}
+    </div>
+    <h4 style="margin-bottom:8px;">5-Member Statutory Board Recommendations</h4>
+    <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+      ${Object.entries(r.boardVotes).map(([member, info], idx) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:8px; border:1px solid var(--border-color); border-radius:6px; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:0.84rem;">${idx + 1}. ${escapeHtml(member)}</strong>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <select id="mb-vote-${idx}" style="font-size:0.8rem;" onchange="saveBoardVote(${Number(r.id)}, '${escapeHtml(member)}', this.value)">
+              <option value="Pending" ${info.vote === 'Pending' ? 'selected' : ''}>Pending</option>
+              <option value="Approve Transfer" ${info.vote === 'Approve Transfer' ? 'selected' : ''}>Approve Transfer</option>
+              <option value="Defer" ${info.vote === 'Defer' ? 'selected' : ''}>Defer</option>
+              <option value="More Tests Needed" ${info.vote === 'More Tests Needed' ? 'selected' : ''}>More Tests Needed</option>
+            </select>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+    <div style="border-top:1px solid var(--border-color); padding-top:12px;">
+      <div class="admin-request-row" style="padding:0 0 8px 0;">
+        <input type="checkbox" id="mb-dho-absent" ${r.dhoAbsentDelegated ? 'checked' : ''} onchange="toggleDhoDelegation(${Number(r.id)}, this.checked)" />
+        <label for="mb-dho-absent">DHO Absent / Delegated to Medical Superintendent (MS)</label>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label for="mb-transfer-date">Approved Transfer Date</label><input type="date" id="mb-transfer-date" value="${r.transferDate || new Date().toISOString().split('T')[0]}" /></div>
+        <div class="form-group"><label for="mb-case-type">Case Priority Tag</label><select id="mb-case-type"><option value="Emergency Case (Immediate Transfer)">Emergency Case (Immediate Transfer)</option><option value="Normal Scheduled Case">Normal Scheduled Case</option></select></div>
+      </div>
+      <div class="form-group"><label for="mb-amb-select">Allocate Ambulance from Ready Fleet</label>
+        <select id="mb-amb-select">${readyAmbs.length ? readyAmbs.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.id)} — ${escapeHtml(a.type)} (${escapeHtml(a.driver)})</option>`).join('') : '<option value="">No Ready Ambulances Available</option>'}</select>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+        ${canFinalApprove ? `<button class="btn btn-primary" onclick="finalizeMedicalBoardTransfer(${Number(r.id)})">Final Board Approval &amp; Dispatch</button>` : '<span class="sehat-badge badge-amber">Final Approval requires DHO (or MS when DHO delegated)</span>'}
+        ${r.status === 'Board Approved — Transfer Authorized' ? `<button class="btn btn-secondary" onclick="window.print()">Print KP Health Secretary Notice &amp; Transfer Order</button>` : ''}
+      </div>
+      ${r.secretaryNotice ? `<div style="margin-top:12px; padding:10px; border:1px dashed var(--primary-blue); border-radius:8px; font-size:0.82rem; background:var(--primary-blue-soft);"><strong>Official Dispatch Notice:</strong> ${escapeHtml(r.secretaryNotice)}</div>` : ''}
+    </div>
+  `;
+  openModal('medical-board-modal');
+}
+
+function saveBoardVote(refId, member, vote) {
+  const r = (appData.externalReferrals || []).find(x => x.id === refId);
+  if (r && r.boardVotes && r.boardVotes[member]) { r.boardVotes[member].vote = vote; saveData(); }
+}
+
+function toggleDhoDelegation(refId, isDelegated) {
+  const r = (appData.externalReferrals || []).find(x => x.id === refId);
+  if (r) { r.dhoAbsentDelegated = isDelegated; saveData(); openMedicalBoardCaseModal(refId); }
+}
+
+function finalizeMedicalBoardTransfer(refId) {
+  const r = (appData.externalReferrals || []).find(x => x.id === refId);
+  if (!r) return;
+  const tDate = document.getElementById('mb-transfer-date').value;
+  const cType = document.getElementById('mb-case-type').value;
+  const ambId = document.getElementById('mb-amb-select').value;
+
+  r.transferDate = tDate;
+  r.caseType = cType;
+  r.allocatedAmbulance = ambId;
+  r.status = 'Board Approved — Transfer Authorized';
+  r.secretaryNotice = `Copy Forwarded to Secretary, Health Department Khyber Pakhtunkhwa (For Official Notice Only) — Ref ${r.refCode} | ${r.patient} -> ${r.hospital} | Ambulance: ${ambId || 'N/A'} (${cType}) on ${formatDate(tDate)}.`;
+
+  if (ambId) {
+    const amb = (appData.ambulances || []).find(a => a.id === ambId);
+    if (amb) {
+      amb.status = 'Outbound';
+      amb.destination = `DHQ Haripur -> ${r.hospital}`;
+      amb.patientCase = `${r.patient} (${cType})`;
+    }
+  }
+  logAuditEvent('MEDICAL_BOARD_APPROVED', r.secretaryNotice);
+  saveData();
+  openMedicalBoardCaseModal(refId);
+  renderMedicalBoardView();
+  showStatusBanner(`Medical Board Approved ${r.refCode} & dispatched ${ambId || 'transfer'}.`, false);
+}
+
+// 4. Lab & Radiology Editable Report Templates + Strict Edit Lock + Doctor Re-Evaluation
+const LAB_REPORT_TEMPLATES = {
+  'xray-pns-normal': { val: 'Normal Study', unit: '-', range: 'Clear Sinuses', flag: 'Normal', findings: 'FINDINGS: Bilateral maxillary, frontal, and ethmoid sinuses are clear and well-aerated. Nasal septum is central. No mucosal thickening or air-fluid level.\nIMPRESSION: Normal X-Ray PNS study.' },
+  'xray-pns-sinusitis': { val: 'Mucosal Thickening', unit: '-', range: 'Clear Sinuses', flag: 'Abnormal', findings: 'FINDINGS: Haziness and mucosal thickening noted in bilateral maxillary antra. Frontal sinuses appear clear.\nIMPRESSION: Features suggestive of Bilateral Maxillary Sinusitis.' },
+  'xray-chest-pa': { val: 'Clear Lung Fields', unit: '-', range: 'Normal CTR < 0.5', flag: 'Normal', findings: 'FINDINGS: Both lung fields are clear. Cardiomediastinal silhouette is normal in size and contour. Both costophrenic angles are sharp.\nIMPRESSION: Normal X-Ray Chest PA view.' },
+  'usg-abdomen': { val: 'Normal Viscera', unit: '-', range: 'Normal Echo', flag: 'Normal', findings: 'FINDINGS: Liver is normal in size and echotexture. Gallbladder is distended with no calculus. Both kidneys normal in size and cortical thickness. No free fluid.\nIMPRESSION: Normal Ultrasound Abdomen & Pelvis.' },
+  'cbc-complete': { val: 'Hb 13.8 | WBC 7.4 | PLT 240k', unit: 'g/dL | /uL', range: 'Hb 12-16 | WBC 4-11k', flag: 'Normal', findings: 'FINDINGS: Normocytic normochromic RBCs. Leukocyte differential within normal limits. Adequate platelets.\nIMPRESSION: Normal Complete Blood Count.' },
+  'lfts': { val: 'Bilirubin 0.8 | ALT 28 | ALP 85', unit: 'mg/dL | U/L', range: 'Bil <1.2 | ALT <40', flag: 'Normal', findings: 'FINDINGS: Serum Bilirubin and hepatic transaminases are within reference limits.\nIMPRESSION: Normal Liver Function Tests.' },
+  'rfts': { val: 'Urea 28 | Creatinine 0.9', unit: 'mg/dL', range: 'Urea 10-45 | Cr 0.6-1.2', flag: 'Normal', findings: 'FINDINGS: Renal excretory markers are within normal limits.\nIMPRESSION: Normal Renal Function Tests.' },
+  'ecg-12': { val: 'NSR 74 bpm', unit: 'bpm', range: '60-100 bpm', flag: 'Normal', findings: 'FINDINGS: Normal sinus rhythm at 74 bpm. Normal axis. No ST-T changes or acute ischemic pattern.\nIMPRESSION: Normal 12-Lead ECG.' }
+};
+
+function applyLabReportTemplate(key) {
+  const tpl = LAB_REPORT_TEMPLATES[key];
+  if (!tpl) return;
+  document.getElementById('lr-value').value = tpl.val;
+  document.getElementById('lr-unit').value = tpl.unit;
+  document.getElementById('lr-range').value = tpl.range;
+  document.getElementById('lr-findings').value = tpl.findings;
+}
+
+const _origLabSubmit = handleLabResultSubmit;
+handleLabResultSubmit = async function (event) {
+  const labId = Number(document.getElementById('lr-lab-id').value);
+  const lab = (appData.labOrders || []).find(l => l.id === labId);
+  if (lab) {
+    lab.findings = (document.getElementById('lr-findings')?.value || '').trim();
+    lab.revisedAt = new Date().toISOString();
+  }
+  await _origLabSubmit(event);
+};
+
+function requestLabReEvaluation(labId) {
+  const lab = (appData.labOrders || []).find(l => l.id === labId);
+  if (!lab) return;
+  const reason = prompt(`Enter clinical reason for re-evaluating ${lab.testId} (${lab.testName}):`, 'Correlate clinically / Repeat view required');
+  if (!reason) return;
+  lab.status = 'Re-Evaluation Requested';
+  lab.reEvaluationReason = reason;
+  logAuditEvent('LAB_REEVALUATION_REQUESTED', `${lab.testId}: ${reason}`);
+  saveData(); renderClinicalTables();
+  showStatusBanner(`Re-evaluation requested for ${lab.testId}. Lab queue alerted.`, false);
+}
+
+// 5. KPK Health Department Payscale Payroll & Accounts Officer Module (view-payroll)
+function getKpkBpsSalary(staff) {
+  const role = (staff.role || '').toLowerCase();
+  if (role.includes('superintendent') || role.includes('senior') || role.includes('consultant')) return { bps: 'BPS-19/20', base: 265000 };
+  if (role.includes('medical officer') || role.includes('dental')) return { bps: 'BPS-17', base: 135000 };
+  if (role.includes('nurse')) return { bps: 'BPS-16/17', base: 86000 };
+  if (role.includes('lab') || role.includes('radio') || role.includes('pharmacist')) return { bps: 'BPS-16/17', base: 92000 };
+  return { bps: 'BPS-11/14', base: 54000 };
+}
+
+function renderPayrollView() {
+  const el = document.getElementById('payroll-content');
+  const tb = document.getElementById('payroll-toolbar');
+  if (!el) return;
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  const isDHO = role === 'Super Admin';
+  const isAccounts = role === 'Financial / Accounts Officer';
+
+  const now = new Date();
+  const isFeb = now.getMonth() === 1;
+  const paydayLabel = isFeb ? '28th February' : '30th of Month';
+
+  if (tb) {
+    tb.innerHTML = `<span class="sehat-badge badge-blue">Scheduled Payday: ${paydayLabel}</span>` +
+      (isAccounts ? `<button class="btn btn-primary btn-sm" onclick="pushMonthlySalaries()">Push Monthly Salaries</button>` : '');
+  }
+
+  // Exclude DHO (Super Admin) from hospital facility payroll
+  const payrollStaff = (appData.staff || []).filter(s => (s.email || '').toLowerCase() !== SUPER_ADMIN_EMAIL && !(s.role || '').toLowerCase().includes('district health officer'));
+
+  let grandTotal = 0;
+  const rows = payrollStaff.slice(0, 80).map(s => {
+    const bpsInfo = getKpkBpsSalary(s);
+    const base = Number(s.baseSalaryPKR || bpsInfo.base);
+    const bonus = Number(s.dhoBonusPKR || 0);
+    const net = base + bonus;
+    grandTotal += net;
+    const dhoBtn = isDHO ? `<button class="btn btn-secondary btn-sm" onclick="dhoAdjustSalaryBonus(${Number(s.id)})">DHO Adjust / Bonus</button>` : '<span style="color:var(--text-muted); font-size:0.76rem;">DHO Locked</span>';
+    return `<tr>
+      <td><span class="mono-id">${escapeHtml(s.staffId)}</span></td>
+      <td><strong>${escapeHtml(s.name)}</strong><br><small style="color:var(--text-secondary);">${escapeHtml(s.role)}</small></td>
+      <td>${escapeHtml(bpsInfo.bps)}</td>
+      <td>${formatCurrencyPKR(base)}</td>
+      <td>${formatCurrencyPKR(bonus)} ${bonus > 0 ? '<span class="sehat-badge badge-green">DHO Approved</span>' : ''}</td>
+      <td><strong>${formatCurrencyPKR(net)}</strong></td>
+      <td>${dhoBtn}</td>
+    </tr>`;
+  }).join('');
+
+  el.innerHTML = `<div class="panel-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+      <div><strong>Monthly Facility Payroll Total:</strong> <span style="color:var(--primary-blue); font-size:1.1rem; font-weight:700;">${formatCurrencyPKR(grandTotal)}</span></div>
+      <small style="color:var(--text-secondary);">DHO (Super Admin) excluded (Provincial Secretariat Payroll)</small>
+    </div>
+    <div class="table-responsive"><table class="data-table">
+      <thead><tr><th>Staff ID</th><th>Employee</th><th>KPK BPS</th><th>Base Salary</th><th>DHO Bonus</th><th>Net Payable</th><th>DHO Governance</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </div>`;
+}
+
+function dhoAdjustSalaryBonus(staffId) {
+  const s = (appData.staff || []).find(x => x.id === staffId);
+  if (!s) return;
+  const bpsInfo = getKpkBpsSalary(s);
+  const newBase = prompt(`Base Salary (PKR) for ${s.name}:`, String(s.baseSalaryPKR || bpsInfo.base));
+  const newBonus = prompt(`Special Performance / Emergency Bonus (PKR) for ${s.name}:`, String(s.dhoBonusPKR || 0));
+  if (newBase !== null && !isNaN(Number(newBase))) s.baseSalaryPKR = Number(newBase);
+  if (newBonus !== null && !isNaN(Number(newBonus))) s.dhoBonusPKR = Number(newBonus);
+  logAuditEvent('DHO_PAYROLL_ADJUSTMENT', `Adjusted salary/bonus for ${s.name}`);
+  saveData(); renderPayrollView();
+}
+
+function pushMonthlySalaries() {
+  if (!appData.payrollBatches) appData.payrollBatches = [];
+  const batch = { id: 'PAY-' + Date.now(), date: new Date().toISOString(), status: 'Disbursed' };
+  appData.payrollBatches.unshift(batch);
+  logAuditEvent('MONTHLY_SALARIES_PUSHED', `Accounts Officer pushed monthly KPK BPS payroll batch ${batch.id}`);
+  saveData();
+  showStatusBanner(`Monthly KPK BPS Salaries pushed (${batch.id}) and logged to Audit Trail.`, false);
+}
+
+// Seed Accounts Officer account on load
+window.addEventListener('DOMContentLoaded', async () => {
+  let users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+  const h = await hashPassword('Sehat@2026');
+  if (!users.some(u => u.email === 'accounts.officer@sehat.gov.pk')) {
+    users.push({ id: 'USR-ACCOUNTS', name: 'Mr. Kamran Khan (Accounts Officer)', role: 'Financial / Accounts Officer', hospital: 'DHQ Hospital Haripur', email: 'accounts.officer@sehat.gov.pk', passwordHash: h, plainPassword: 'Sehat@2026', verified: true });
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+  }
+});
+
+// Hook new views into navigateTo
+const _origNav3 = navigateTo;
+navigateTo = function (viewId) {
+  _origNav3(viewId);
+  if (viewId === 'medical-board') renderMedicalBoardView();
+  if (viewId === 'payroll') renderPayrollView();
 };
