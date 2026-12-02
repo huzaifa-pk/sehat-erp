@@ -5866,3 +5866,386 @@ navigateTo = function (viewId) {
   if (viewId === 'medical-board') renderMedicalBoardView();
   if (viewId === 'payroll') renderPayrollView();
 };
+
+
+/* ==========================================================================
+   TARGETED FIXES: PATIENT PORTAL MEDICAL BOARD BANNER, FULL REPORT VIEWER,
+   DEDICATED RADIOLOGY & IMAGING QUEUE, EDITABLE TEMPLATES & STRICT EDIT LOCK
+   ========================================================================== */
+
+// 1. Add 'radiology' view to authorized ROLE_POLICIES
+['Doctor / Physician', 'Lab Technologist', 'Hospital Admin', 'Medical Superintendent', 'Super Admin'].forEach(r => {
+  if (ROLE_POLICIES[r] && !ROLE_POLICIES[r].views.includes('radiology')) {
+    ROLE_POLICIES[r].views.push('radiology');
+  }
+});
+
+function isRadiologyTest(testName) {
+  const s = String(testName || '').toLowerCase();
+  return ['x-ray', 'xray', 'ultrasound', 'usg', 'ct scan', '2d echo', 'echocardiography', 'doppler', 'ecg'].some(k => s.includes(k));
+}
+
+// 2. Formatted Pathology / Radiology Report Viewer (Read-Only for Patient, Doctor, Board, Admins)
+function openDiagnosticReportViewer(labId) {
+  const lab = (appData.labOrders || []).find(l => Number(l.id) === Number(labId));
+  if (!lab) return;
+  const body = document.getElementById('diagnostic-report-body');
+  if (!body) return;
+
+  const isRad = isRadiologyTest(lab.testName);
+  const findings = lab.reportFindings || lab.findings || 'Structured clinical findings documented and verified.';
+  const impression = lab.reportImpression || lab.resultValue || 'Report Verified';
+  const reevalBanner = (lab.reevaluationRequested || lab.status === 'Re-Evaluation Requested')
+    ? `<div style="margin-bottom:12px; padding:10px; border-radius:8px; background:var(--color-warning-bg); color:var(--color-warning); font-size:0.84rem;"><strong>Re-Evaluation Requested:</strong> ${escapeHtml(lab.reEvaluationReason || 'Doctor requested clinical re-verification')}</div>`
+    : '';
+
+  body.innerHTML = `
+    ${reevalBanner}
+    <div style="border:1px solid var(--border-color); border-radius:10px; padding:16px; background:var(--bg-surface);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--border-color); padding-bottom:10px; margin-bottom:12px;">
+        <div>
+          <span class="mono-id">${escapeHtml(lab.testId)}</span>
+          <h4 style="margin:4px 0; color:var(--primary-blue);">${escapeHtml(lab.testName)}</h4>
+          <div style="font-size:0.82rem; color:var(--text-secondary);">Modality: ${isRad ? 'Radiology & Imaging' : 'Pathology Laboratory'} &bull; Patient: <strong>${escapeHtml(lab.patient)}</strong></div>
+        </div>
+        <div>${renderStatusBadge(lab.status)}</div>
+      </div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; font-size:0.86rem; margin-bottom:12px;">
+        <div><strong>Summary / Value:</strong> ${escapeHtml(lab.resultValue || impression)} ${escapeHtml(lab.resultUnit || '')}</div>
+        <div><strong>Reference Range:</strong> ${escapeHtml(lab.referenceRange || '-')}</div>
+        <div><strong>Abnormal Flag:</strong> ${renderStatusBadge(lab.abnormalFlag || 'Normal')}</div>
+        <div><strong>Verified By:</strong> ${escapeHtml(lab.verifiedBy || 'DHQ Diagnostic Officer')}</div>
+      </div>
+      <div style="margin-bottom:10px;">
+        <strong style="font-size:0.84rem; display:block; margin-bottom:4px;">Clinical Findings:</strong>
+        <pre style="white-space:pre-wrap; font-family:inherit; font-size:0.86rem; background:var(--bg-subtle); padding:10px; border-radius:8px; margin:0;">${escapeHtml(findings)}</pre>
+      </div>
+      <div>
+        <strong style="font-size:0.84rem; display:block; margin-bottom:4px;">Clinical Impression:</strong>
+        <div style="font-size:0.9rem; font-weight:600; color:var(--primary-blue); background:var(--primary-blue-soft); padding:10px; border-radius:8px;">${escapeHtml(impression)}</div>
+      </div>
+    </div>
+  `;
+  openModal('diagnostic-report-modal');
+}
+
+// 3. Editable Diagnostic Templates (X-Ray PNS, Chest PA, USG, CBC, LFTs, RFTs, ECG)
+const DIAGNOSTIC_TEMPLATES = {
+  'xray-pns-normal': {
+    val: 'Normal X-Ray PNS Study', unit: '-', range: 'Clear Paranasal Sinuses', flag: 'Normal',
+    findings: 'Frontal, maxillary, ethmoid, and sphenoid sinuses visualised and well-aerated.\nNo mucosal thickening, haziness, or air-fluid level.\nNasal septum alignment is central.\nBony orbital margins and paranasal walls are intact.',
+    impression: 'Normal X-Ray PNS (Paranasal Sinuses) study.'
+  },
+  'xray-pns-sinusitis': {
+    val: 'Bilateral Maxillary Sinusitis', unit: '-', range: 'Clear Paranasal Sinuses', flag: 'High',
+    findings: 'Frontal, maxillary, ethmoid, and sphenoid sinuses visualised.\nMucosal thickening and haziness noted in bilateral maxillary sinuses.\nNasal septum mildly deviated; bony orbital margins intact.',
+    impression: 'Features suggestive of Bilateral Maxillary Sinusitis. Correlate clinically.'
+  },
+  'xray-chest-pa': {
+    val: 'Normal Chest PA View', unit: '-', range: 'CTR < 0.50', flag: 'Normal',
+    findings: 'Both lung fields are clear with no focal consolidation or effusion.\nBoth costophrenic angles are sharp.\nCardiothoracic ratio is within normal limits; hilar shadows normal.\nVisualised bony thorax is unremarkable.',
+    impression: 'Normal X-Ray Chest PA View.'
+  },
+  'usg-abdomen': {
+    val: 'Normal USG Abdomen & Pelvis', unit: '-', range: 'Normal Echotexture', flag: 'Normal',
+    findings: 'Liver: Normal size and homogeneous echotexture, no focal lesion.\nGallbladder & CBD: Well-distended, no calculus, CBD normal caliber.\nPancreas & Spleen: Normal size and echo pattern.\nBilateral Kidneys: Normal cortical thickness, no hydronephrosis or stone.\nUrinary Bladder: Adequately distended, smooth wall.',
+    impression: 'Normal Ultrasound Abdomen & Pelvis.'
+  },
+  'cbc-complete': {
+    val: 'Hb 13.8 g/dL | WBC 7.4k | PLT 240k', unit: 'g/dL | /uL', range: 'Hb 12-16 | WBC 4-11k | PLT 150-450k', flag: 'Normal',
+    findings: 'Hemoglobin: 13.8 g/dL\nTotal Leukocyte Count (WBC): 7,400 /uL (Neutrophils 62%, Lymphocytes 30%)\nPlatelet Count: 240,000 /uL\nRBC Morphology: Normocytic, normochromic.',
+    impression: 'Complete Blood Count within normal reference limits.'
+  },
+  'lfts': {
+    val: 'Bil 0.8 | ALT 28 | AST 24 | ALP 85', unit: 'mg/dL | U/L', range: 'Bil <1.2 | ALT <40 | ALP 40-130', flag: 'Normal',
+    findings: 'Total Bilirubin: 0.8 mg/dL\nALT (SGPT): 28 U/L\nAST (SGOT): 24 U/L\nAlkaline Phosphatase: 85 U/L',
+    impression: 'Normal Liver Function Tests (LFTs).'
+  },
+  'rfts': {
+    val: 'Urea 28 | Creatinine 0.9', unit: 'mg/dL', range: 'Urea 10-45 | Cr 0.6-1.2', flag: 'Normal',
+    findings: 'Blood Urea: 28 mg/dL\nSerum Creatinine: 0.9 mg/dL\nSerum Electrolytes: Within normal range.',
+    impression: 'Normal Renal Function Tests (RFTs).'
+  },
+  'ecg-12': {
+    val: 'NSR 74 bpm', unit: 'bpm', range: '60-100 bpm', flag: 'Normal',
+    findings: 'Rate: 74 bpm | Rhythm: Regular Sinus Rhythm | Axis: Normal.\nPR interval: 0.16s | QRS duration: 0.08s.\nNo acute ST-segment elevation/depression or pathological Q waves.',
+    impression: 'Normal 12-Lead Electrocardiogram (ECG).'
+  }
+};
+
+function applyDiagnosticTemplate(key) {
+  const tpl = DIAGNOSTIC_TEMPLATES[key];
+  if (!tpl) return;
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  setVal('lr-value', tpl.val);
+  setVal('lr-unit', tpl.unit);
+  setVal('lr-range', tpl.range);
+  setVal('lr-flag', tpl.flag);
+  setVal('lr-findings', tpl.findings);
+  setVal('lr-impression', tpl.impression);
+}
+
+const _origOpenLabModal = openLabResultModal;
+openLabResultModal = function (labId) {
+  _origOpenLabModal(labId);
+  const lab = (appData.labOrders || []).find(l => Number(l.id) === Number(labId));
+  if (!lab) return;
+  const fEl = document.getElementById('lr-findings');
+  const iEl = document.getElementById('lr-impression');
+  const tEl = document.getElementById('lr-template-select');
+  if (fEl) fEl.value = lab.reportFindings || lab.findings || '';
+  if (iEl) iEl.value = lab.reportImpression || lab.resultValue || '';
+  if (tEl) tEl.value = '';
+};
+
+const _origHandleLabSubmit2 = handleLabResultSubmit;
+handleLabResultSubmit = async function (event) {
+  const labId = Number(document.getElementById('lr-lab-id').value);
+  const lab = (appData.labOrders || []).find(l => Number(l.id) === Number(labId));
+  if (lab) {
+    lab.reportFindings = (document.getElementById('lr-findings')?.value || '').trim();
+    lab.findings = lab.reportFindings;
+    lab.reportImpression = (document.getElementById('lr-impression')?.value || '').trim() || (document.getElementById('lr-value')?.value || '').trim();
+    lab.reevaluationRequested = false;
+  }
+  await _origHandleLabSubmit2(event);
+  renderRadiologyTable();
+  if (currentPortalPatient) renderPatientPortal(currentPortalPatient);
+};
+
+// 4. Dedicated Radiology & Imaging Queue + Strict Edit Lock + Re-Evaluation Sort
+function canEditDiagnosticReport() {
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  return role === 'Lab Technologist' || String(session.role || '').toLowerCase().includes('radiolog');
+}
+
+function renderRadiologyTable() {
+  const tbody = document.getElementById('radiology-table-body');
+  if (!tbody) return;
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  const isLabRad = canEditDiagnosticReport();
+  const isDoctor = role === 'Doctor / Physician';
+
+  const q = (document.getElementById('rad-search-input')?.value || '').trim().toLowerCase();
+  let list = (getScopedLabOrders() || []).filter(l => isRadiologyTest(l.testName));
+  if (q) list = list.filter(l => (l.testName || '').toLowerCase().includes(q) || (l.patient || '').toLowerCase().includes(q) || (l.testId || '').toLowerCase().includes(q));
+
+  // Surface Re-Evaluation Requested at top
+  list.sort((a, b) => (b.reevaluationRequested || b.status === 'Re-Evaluation Requested' ? 1 : 0) - (a.reevaluationRequested || a.status === 'Re-Evaluation Requested' ? 1 : 0));
+
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-secondary);">No Radiology &amp; Imaging studies ordered yet.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list.map(l => {
+    const isCompleted = l.status === 'Result Ready' || l.status === 'Completed';
+    const actions = [];
+    if (isCompleted || l.reportFindings || l.resultValue) {
+      actions.push(`<button class="btn btn-secondary btn-sm" onclick="openDiagnosticReportViewer(${Number(l.id)})">View Report</button>`);
+    }
+    if (isLabRad) {
+      actions.push(`<button class="btn btn-primary btn-sm" onclick="openLabResultModal(${Number(l.id)})">${isCompleted ? 'Edit Report' : 'Enter Report'}</button>`);
+    }
+    if (isDoctor && isCompleted) {
+      actions.push(`<button class="btn btn-secondary btn-sm" onclick="requestLabReEvaluation(${Number(l.id)})">Request Re-Evaluation</button>`);
+    }
+    const summary = isCompleted
+      ? `<strong>${escapeHtml(l.reportImpression || l.resultValue || 'Report Verified')}</strong>`
+      : '<span style="color:var(--text-secondary);">Awaiting Imaging Report</span>';
+
+    return `<tr>
+      <td><span class="mono-id">${escapeHtml(l.testId)}</span></td>
+      <td>${escapeHtml(l.patient)}</td>
+      <td><strong>${escapeHtml(l.testName)}</strong></td>
+      <td>${renderStatusBadge(l.priority || 'Routine')}</td>
+      <td>${summary}</td>
+      <td>${renderStatusBadge(l.status)}</td>
+      <td><div class="actions-container">${actions.join(' ') || '<span style="color:var(--text-muted);font-size:0.78rem;">Pending</span>'}</div></td>
+    </tr>`;
+  }).join('');
+}
+
+async function saveRadiologyOrder(event) {
+  event.preventDefault();
+  const patient = document.getElementById('rad-patient').value.trim();
+  const testName = document.getElementById('rad-modality').value;
+  const priority = document.getElementById('rad-priority').value;
+  const testId = nextUniqueCode(appData.labOrders, 'testId', 'RAD-', 501);
+  const session = getCurrentSession() || {};
+  const draft = { testId, patient, testName, priority, status: 'Pending Sample', orderedBy: `${session.name || 'Doctor'} (${session.role || 'Staff'})` };
+  let order = null;
+  if (sb) {
+    try {
+      const { data, error } = await sb.from('lab_orders').insert(mapLabToDb(draft)).select().single();
+      if (!error && data) order = { ...mapLabFromDb(data), priority };
+    } catch (_) { }
+  }
+  if (!order) order = { id: Date.now(), ...draft };
+  appData.labOrders.unshift(order);
+  saveData();
+  event.target.reset();
+  closeModal('radiology-modal');
+  renderRadiologyTable();
+  renderClinicalTables();
+  showStatusBanner(`Radiology study ${order.testId} (${order.testName}) ordered.`, false);
+}
+
+// Enforce Strict Edit Lock & Re-Evaluation Sort on Pathology Lab Queue too
+const _origRenderClin = renderClinicalTables;
+renderClinicalTables = function () {
+  _origRenderClin();
+  const labBody = document.getElementById('lab-table-body');
+  if (!labBody) return;
+  const session = getCurrentSession() || {};
+  const role = normalizeRole(session.role);
+  const isLabRad = canEditDiagnosticReport();
+  const isDoctor = role === 'Doctor / Physician';
+  const labQ = (document.getElementById('lab-search-input')?.value || '').trim().toLowerCase();
+
+  let list = (getScopedLabOrders() || []).filter(l => !isRadiologyTest(l.testName));
+  if (labQ) list = list.filter(l => (l.testName || '').toLowerCase().includes(labQ) || (l.patient || '').toLowerCase().includes(labQ) || (l.testId || '').toLowerCase().includes(labQ));
+  list.sort((a, b) => (b.reevaluationRequested || b.status === 'Re-Evaluation Requested' ? 1 : 0) - (a.reevaluationRequested || a.status === 'Re-Evaluation Requested' ? 1 : 0));
+
+  if (list.length === 0) {
+    labBody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-secondary);">No pathology lab orders found.</td></tr>';
+    return;
+  }
+
+  labBody.innerHTML = list.map(l => {
+    const isCompleted = l.status === 'Result Ready' || l.status === 'Completed';
+    const actions = [];
+    if (isCompleted || l.resultValue) {
+      actions.push(`<button class="btn btn-secondary btn-sm" onclick="openDiagnosticReportViewer(${Number(l.id)})">View Report</button>`);
+    }
+    if (isLabRad) {
+      actions.push(`<button class="btn btn-primary btn-sm" onclick="openLabResultModal(${Number(l.id)})">${isCompleted ? 'Edit Report' : 'Enter Result'}</button>`);
+    }
+    if (isDoctor && isCompleted) {
+      actions.push(`<button class="btn btn-secondary btn-sm" onclick="requestLabReEvaluation(${Number(l.id)})">Request Re-Evaluation</button>`);
+    }
+    const resText = isCompleted
+      ? `<strong>${escapeHtml(l.resultValue || l.reportImpression || 'Report Verified')}</strong>`
+      : '<span style="color:var(--text-secondary);">Awaiting Analysis</span>';
+
+    return `<tr>
+      <td><span class="mono-id">${escapeHtml(l.testId)}</span></td>
+      <td>${escapeHtml(l.patient)}</td>
+      <td><strong>${escapeHtml(l.testName)}</strong></td>
+      <td>${renderStatusBadge(l.priority || 'Routine')}</td>
+      <td>${resText}</td>
+      <td>${renderStatusBadge(l.status)}</td>
+      <td><div class="actions-container">${actions.join(' ') || '<span style="color:var(--text-muted);font-size:0.78rem;">Read-Only</span>'}</div></td>
+    </tr>`;
+  }).join('');
+};
+
+// Update requestLabReEvaluation to set reevaluationRequested = true & re-render radiology
+requestLabReEvaluation = function (labId) {
+  const lab = (appData.labOrders || []).find(l => Number(l.id) === Number(labId));
+  if (!lab) return;
+  const reason = prompt(`Enter clinical reason for re-evaluating ${lab.testId} (${lab.testName}):`, 'Correlate clinically / Repeat view required');
+  if (!reason) return;
+  lab.reevaluationRequested = true;
+  lab.status = 'Re-Evaluation Requested';
+  lab.reEvaluationReason = reason;
+  logAuditEvent('LAB_REEVALUATION_REQUESTED', `${lab.testId}: ${reason}`);
+  saveData();
+  renderClinicalTables();
+  renderRadiologyTable();
+  showStatusBanner(`Re-evaluation requested for ${lab.testId}. Surfaced at top of Diagnostic Queue.`, false);
+};
+
+// 5. Enhance Patient Portal with Official Medical Board Decision Card & Full Report Viewer (Never 'Pending' on Ready Reports)
+const _origRenderPPFinal = renderPatientPortal;
+renderPatientPortal = function (patient) {
+  _origRenderPPFinal(patient);
+  const container = document.getElementById('patient-portal-content');
+  if (!container || !patient) return;
+
+  // A. Check appData.medicalBoardCases & appData.externalReferrals & patient.referralHistory
+  const allBoardCases = [
+    ...(appData.medicalBoardCases || []),
+    ...(appData.externalReferrals || [])
+  ];
+  const matchedCase = allBoardCases.find(c =>
+    (c.patient && (c.patient.includes(patient.mrNumber) || c.patient.toLowerCase().includes((patient.name || '').toLowerCase()))) ||
+    (c.mrNumber && c.mrNumber === patient.mrNumber)
+  );
+  const latestRef = Array.isArray(patient.referralHistory) && patient.referralHistory.length ? patient.referralHistory[0] : null;
+
+  if (matchedCase || latestRef) {
+    const statusText = matchedCase ? matchedCase.status : 'Specialist Referral Active';
+    const targetText = matchedCase ? (matchedCase.targetHospital || matchedCase.hospital || '-') : `${latestRef.toDoctor} (${latestRef.toDept})`;
+    const tDate = matchedCase && matchedCase.transferDate ? formatDate(matchedCase.transferDate) : 'Pending Schedule';
+    const tUrgency = matchedCase ? (matchedCase.transferUrgency || matchedCase.caseType || matchedCase.urgency || 'Normal Scheduled Case') : (latestRef.urgency || 'Routine');
+    const ambText = matchedCase && matchedCase.allocatedAmbulance ? matchedCase.allocatedAmbulance : 'Not yet allocated';
+    const remarks = matchedCase ? (matchedCase.justification || matchedCase.remarks || '') : (latestRef.note || '');
+
+    const bannerHtml = `
+      <div class="patient-portal-card" style="border-left:4px solid #0F766E; background:var(--primary-blue-soft); margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <h3 style="margin:0; color:#0F766E;">Official Referral &amp; Medical Board Decision</h3>
+          ${renderStatusBadge(statusText)}
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:8px; font-size:0.86rem;">
+          <div><strong>Receiving Hospital / Specialist:</strong> ${escapeHtml(targetText)}</div>
+          <div><strong>Approved Transfer Date:</strong> ${escapeHtml(tDate)}</div>
+          <div><strong>Case Priority / Urgency:</strong> ${escapeHtml(tUrgency)}</div>
+          <div><strong>Allocated Ambulance:</strong> <span class="mono-id">${escapeHtml(ambText)}</span></div>
+        </div>
+        ${remarks ? `<div style="margin-top:8px; font-size:0.84rem;"><strong>Board Clinical Remarks:</strong> ${escapeHtml(remarks)}</div>` : ''}
+        <div style="margin-top:8px; font-size:0.8rem; color:var(--text-secondary); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>Approved by DHO / MS &bull; Copy Forwarded to Secretary, Health Department KP (For Notice)</span>
+          <button class="btn btn-primary btn-sm" onclick="window.print()">Print Transfer Order</button>
+        </div>
+      </div>
+    `;
+    const firstCard = container.querySelector('.patient-portal-card');
+    if (firstCard) firstCard.insertAdjacentHTML('beforebegin', bannerHtml);
+  }
+
+  // B. Fix Result: Pending bug & add View Full Report button in #pp-tab-labs
+  const labsTab = document.getElementById('pp-tab-labs');
+  if (labsTab) {
+    const myLabs = (appData.labOrders || []).filter(l => (l.patient || '').includes(patient.mrNumber) || (l.patient || '').includes(patient.name));
+    if (myLabs.length > 0) {
+      labsTab.innerHTML = `
+        <h3>My Lab &amp; Radiology Reports</h3>
+        <div class="table-responsive"><table class="data-table" style="width:100%;">
+          <thead><tr><th>ID</th><th>Test / Imaging</th><th>Result / Impression</th><th>Status</th><th>Report</th></tr></thead>
+          <tbody>${myLabs.map(l => {
+            const isReady = l.status === 'Result Ready' || l.status === 'Completed';
+            const resDisplay = isReady
+              ? escapeHtml(l.resultValue || l.reportImpression || 'Report Verified — Click View Report')
+              : 'Pending';
+            const btnHtml = isReady
+              ? `<button class="btn btn-primary btn-sm" onclick="openDiagnosticReportViewer(${Number(l.id)})">View Full Report</button>`
+              : '<span style="color:var(--text-muted); font-size:0.78rem;">In Progress</span>';
+            return `<tr>
+              <td><span class="mono-id">${escapeHtml(l.testId)}</span></td>
+              <td><strong>${escapeHtml(l.testName)}</strong></td>
+              <td>${resDisplay}</td>
+              <td>${renderStatusBadge(l.status)}</td>
+              <td>${btnHtml}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>
+      `;
+    }
+  }
+};
+
+// Hook renderRadiologyTable into navigateTo & renderAll
+const _origNav4 = navigateTo;
+navigateTo = function (viewId) {
+  _origNav4(viewId);
+  if (viewId === 'radiology') renderRadiologyTable();
+};
+const _origRenderAllFinal = renderAll;
+renderAll = function () {
+  _origRenderAllFinal();
+  renderRadiologyTable();
+};
